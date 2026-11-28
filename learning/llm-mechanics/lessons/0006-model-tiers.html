@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 6 · Model tiers</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+
+<header class="lesson-head">
+  <div class="kicker">LLM mechanics · Lesson 6 of 16 · Block B: Where behaviour comes from · ~30 min</div>
+  <h1>Model tiers</h1>
+  <p class="win"><strong>Win:</strong> by the end you can pick a tier and an effort for a task from measured pass rate, time, and cost per <em>correct</em> answer, and say why a provider's "start here" advice is only a prior.</p>
+</header>
+
+<p><a href="0005-reasoning-models.html">Lesson 5</a> ended with a question for design review: <em>did anyone try a lower effort on the same model before reaching for a bigger one?</em> This lesson answers it. Every provider sells one model family at several price points. You choose a point on two dials, tier and effort, and the only reliable way to choose is to measure your own task.</p>
+
+<h2>1. What a tier is, and what it no longer is</h2>
+
+<p>A <strong>model tier</strong> is one rung of a provider's current family: the same generation, trained and sold at a different capability, speed, and price. Here are both providers' current ladders side by side:</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Rung</th><th>Anthropic</th><th class="num">$ in / out</th><th>Speed label</th><th>OpenAI</th><th class="num">$ in / out</th></tr></thead>
+  <tbody>
+    <tr><th>Top</th><td>Fable 5.2</td><td class="num">8 / 40</td><td>Moderate</td><td>GPT-6.2 Astra</td><td class="num">8 / 40</td></tr>
+    <tr><th>Default</th><td>Opus 5.5</td><td class="num">4 / 20</td><td>Moderate</td><td>GPT-6.2 Sol</td><td class="num">2 / 10</td></tr>
+    <tr><th>Mid</th><td>Sonnet 5.5</td><td class="num">2 / 10</td><td>Fast</td><td>GPT-6.1 Terra</td><td class="num">1 / 5</td></tr>
+    <tr><th>Small</th><td>Haiku 5.5</td><td class="num">0.10 / 0.50</td><td>Fastest</td><td>GPT-6 Luna</td><td class="num">0.10 / 0.50</td></tr>
+  </tbody>
+  <caption>Standard $ per million tokens. Speed labels are Anthropic's own ("comparative latency"); OpenAI's models page gives none. Read 2026-11-27 from the model overview and pricing pages.<a class="cite" href="#s1">1</a><a class="cite" href="#s2">2</a><a class="cite" href="#s4">4</a><a class="cite" href="#s5">5</a> "Default" is each provider's stated starting point, which section 4 questions.</caption>
+</table>
+</div>
+
+<p>Three things stand out. First, the price grids nearly coincide: both bottom rungs are $0.10 / $0.50 and both top rungs are $8 / $40. Second, the steps aren't even. On Anthropic's ladder, Haiku to Sonnet is a <strong>20×</strong> jump in price, and each step above that is only <strong>2×</strong>. Third, look at what's missing. All four Claude tiers have the same 1M context window, the same 128K max output, and the same June 2026 knowledge cutoff, and all four OpenAI flagships list 1.05M / 128K.<a class="cite" href="#s1">1</a><a class="cite" href="#s4">4</a> On current models, then, tier is a choice of capability, speed, and price. It is no longer a choice about context size (<a href="0003-context-window-and-output-limits.html">lesson 3</a>) or about how recent the model's knowledge is.</p>
+
+<p>One exception catches people out. Haiku 5.5 is $0.10 / $0.50 only for prompts up to 100K tokens. Above that, the <em>whole request</em> is billed at $0.50 / $2.50. No other current Claude model has a long-context surcharge. OpenAI's surcharge applies to every model above 272K input tokens.<a class="cite" href="#s2">2</a><a class="cite" href="#s5">5</a> So the cheapest tier depends on how big the prompt is.</p>
+
+<h2>2. Two dials, not one</h2>
+
+<p>Lesson 5's effort setting is the second dial. Anthropic's model-choosing page names four criteria: capabilities, speed, cost, and effort. It adds: <em>"Tuning effort is often a better lever than switching models."</em><a class="cite" href="#s3">3</a> OpenAI's guide gives the same advice from the other direction: <em>"keep the lightest setting that meets your quality bar,"</em> and try <em>"the same model at two reasoning settings on a few tasks you do often."</em><a class="cite" href="#s6">6</a></p>
+
+<pre><code>             effort →
+             low        medium      high       max
+tier  Haiku  ·          ·           ·          ·
+  ↓   Sonnet ·          ·           ·          ·
+      Opus   ·          ·           ·          ·
+      Fable  ·          ·           ·          ·
+
+each cell: a pass rate, a latency, a cost per call — for YOUR task
+you are looking for the cheapest cell that clears your quality bar</code></pre>
+
+<p>The dials are priced differently. Raising effort makes the model generate more tokens at the <em>same</em> per-token price. Raising tier raises the price of <em>every</em> token. Because of the 20× gap, Haiku 5.5 could produce up to 20 times as many output tokens as Sonnet 5.5 and still cost no more per call. Above Sonnet, each step is only 2×. Between Opus and Fable, a model that solves a task in half as many tokens can cancel out the price difference.</p>
+
+<div class="aside">
+  <span class="label">ML anchor</span>
+  This is model selection under a cost constraint: pick a point on the cost–quality Pareto frontier, using your eval set as the validation set. Anthropic's page says so directly: <em>"Having a good evaluation set is the most important step in the process."</em><a class="cite" href="#s3">3</a> Your evaluation instincts carry over unchanged, including the uncomfortable ones. Three samples per cell is a tiny n. And an eval that every config passes can't separate the configs, so it can't tell you the expensive one was unnecessary either.
+</div>
+
+<h2>3. Price per token is not cost per task</h2>
+
+<p>What you actually pay for is a correct answer. If you can detect failures and retry, the expected cost of one correct answer is the cost per call divided by the pass rate. A cheap tier with a low pass rate can lose to a dear tier that passes first time. A cheap tier at high effort can beat both. The numbers below are <strong>illustrative, not measured</strong>. After the experiment, replace them with your own.</p>
+
+<div class="tiers" data-volume="100000"
+     data-configs='[["Haiku 5.5 · low", 0.10, 0.50, 200, 600, 70], ["Haiku 5.5 · high", 0.10, 0.50, 200, 3000, 90], ["Opus 5.5 · low", 4, 20, 200, 400, 95], ["Opus 5.5 · medium", 4, 20, 200, 1200, 98]]'></div>
+<p style="font-size:0.85rem;color:var(--muted)">Prices from the <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic pricing page</a>, read 2026-11-27, for prompts up to 100K tokens. Output tokens include thinking (lesson 5). Edit any cell.</p>
+
+<p>The formula hides an assumption: that you can <em>tell</em> a failure when you see it. Ticket labels and arithmetic can be checked automatically. A summary or a recommendation usually can't, and a wrong one that ships costs far more than the tokens did. Where failures are hard to detect, pass rate matters more than price.</p>
+
+<h3>Latency: the axis with the thinnest evidence</h3>
+<p>Anthropic publishes only labels ("Fastest", "Fast", "Moderate"), and OpenAI's models page publishes nothing.<a class="cite" href="#s1">1</a><a class="cite" href="#s4">4</a> Effort affects time as well, because more thinking means more decode steps (<a href="0002-the-generation-loop.html">lesson 2</a>). Speed can also be bought separately from tier: Anthropic's fast mode runs Opus 5.5 at up to 2.5× output speed for $8 / $40, which is Fable 5.2's price.<a class="cite" href="#s2">2</a> OpenAI sells Fast and Ultrafast options as well.<a class="cite" href="#s5">5</a> Measure seconds on your own task. Lesson 15 splits it into time to first token and tokens per second.</p>
+
+<h2>4. "Start here" advice is a prior, and the priors disagree</h2>
+
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>Anthropic, models overview</th><td><em>"If you're unsure which model to use, start with Claude Opus 5.5 for most workloads."</em> Use Fable 5.2 when evals on Opus 5.5 at higher effort still fall short.<a class="cite" href="#s1">1</a></td></tr>
+    <tr><th>Anthropic, choosing page</th><td>Two strategies: efficiency-first (start with Haiku 5.5, upgrade only for specific gaps) or capability-first (start with Opus 5.5, then lower effort or downgrade).<a class="cite" href="#s3">3</a></td></tr>
+    <tr><th>Anthropic, pricing page</th><td><em>"Choose Haiku for simple tasks, Sonnet for most production workloads, and Opus for the most complex reasoning."</em><a class="cite" href="#s2">2</a></td></tr>
+    <tr><th>OpenAI, model selection</th><td><em>"For most API workflows, start with GPT-6.2 Sol at medium reasoning effort."</em> The page calls its own guidance <em>"a starting point."</em><a class="cite" href="#s6">6</a></td></tr>
+  </tbody>
+  <caption>All read 2026-11-27. One provider's three pages give three different defaults.</caption>
+</table>
+</div>
+
+<p>These aren't contradictions to resolve. They're priors written for different readers. Capability-first suits work where quality is hard to check and volume is low: get it right, then cut cost. Efficiency-first suits high-volume, checkable work, which is where Haiku's own description points: <em>"classification, extraction, and routing."</em><a class="cite" href="#s1">1</a> Your measured pass rates are what update the prior.</p>
+
+<div class="aside">
+  <span class="label">Where ML intuition misleads</span>
+  In ML you pick a model at training time, and it stays fixed until you retrain. Here the model is a <em>request parameter</em>. It can differ per route, or even per request: a cheap model can triage and pass the hard cases up. The options also change underneath you. Each current Claude model has a retirement date (not sooner than September to November 2027), and prices move: Sonnet 5's "introductory" price became its standard price.<a class="cite" href="#s1">1</a><a class="cite" href="#s2">2</a> A tier choice is a decision with an expiry date. Keep the eval that justified it, so you can run it again.
+</div>
+
+<h2>5. Check yourself</h2>
+
+<div class="quiz">
+  <div class="quiz-q">
+    <p class="stem">Opus 5.5's output price is 40× Haiku 5.5's. On a task both pass every time, Haiku uses 10× as many output tokens. Ignoring input, which costs less per answer?</p>
+    <button class="opt" data-correct>Haiku, about four times cheaper per answer</button>
+    <button class="opt">Opus, about four times cheaper per answer</button>
+    <button class="opt">Opus, because fewer tokens always cost less</button>
+    <button class="opt">Neither; both come out about the same</button>
+    <p class="why">10× the tokens at 1/40 the price is 10/40 = ¼ of Opus's output cost. Tier multiplies the price of every token, and effort only adds tokens. Haiku would need more than 40× the tokens to lose.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">"Cost per correct answer = cost per call ÷ pass rate." Which assumption does that formula hide?</p>
+    <button class="opt">That both models share exactly the same tokenizer</button>
+    <button class="opt">That output prices stay fixed for a whole year</button>
+    <button class="opt" data-correct>That every wrong answer can be detected cheaply</button>
+    <button class="opt">That the larger model never makes any mistakes</button>
+    <p class="why">Retrying until a call passes only works if you can tell that it failed. Labels and arithmetic can be checked by code. Summaries and recommendations usually can't, so a wrong answer ships, and that costs more than any number of tokens.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">You move a route with 150K-token prompts to Haiku 5.5, budgeting at $0.10 per MTok input. What do you actually pay for input?</p>
+    <button class="opt">$0.10 per MTok, the standard rate</button>
+    <button class="opt">$0.05 per MTok, the batch rate</button>
+    <button class="opt">$4.00 per MTok, the Opus rate</button>
+    <button class="opt" data-correct>$0.50 per MTok, the long-prompt rate</button>
+    <p class="why">Haiku 5.5 bills the whole request at $0.50 / $2.50 once the prompt exceeds 100K tokens. That's still well below Opus's $4, but it's five times your budget. No other current Claude model has a surcharge. OpenAI's applies above 272K on every model.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">Haiku 5.5 at low effort passes 80% of your eval, and the bar is 95%. What should you try first?</p>
+    <button class="opt">Move the route straight to Fable 5.2 at max effort</button>
+    <button class="opt" data-correct>Rerun the same eval on Haiku 5.5 at high effort</button>
+    <button class="opt">Ship it now and add a retry loop for every error</button>
+    <button class="opt">Lower the bar to 80%, since evals are always too strict</button>
+    <p class="why">"Tuning effort is often a better lever than switching models." It's the cheaper move to test: same price per token, just more of them. Move up a tier only if effort doesn't close the gap. That's the capability-first path's logic run in reverse.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">Anthropic's overview says start with Opus 5.5, its pricing page says Sonnet for most production, and OpenAI says start with Sol at medium. What follows?</p>
+    <button class="opt">The newest page is right, and the others are out of date</button>
+    <button class="opt">Always pick the middle tier, because both providers agree on it</button>
+    <button class="opt" data-correct>Treat them as priors, and let your own eval decide</button>
+    <button class="opt">Pick whichever is cheapest, then add capability later</button>
+    <p class="why">Each is a reasonable default for some reader. OpenAI calls its own guidance "a starting point". Anthropic calls a good evaluation set "the most important step". Neither knows your task, your volume, or whether you can detect failures.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">From lesson 3: which property no longer separates the current Claude tiers?</p>
+    <button class="opt">Price per token and stated latency</button>
+    <button class="opt">Default effort and recommended tasks</button>
+    <button class="opt">Long-context pricing above 100K tokens</button>
+    <button class="opt" data-correct>Context window and knowledge cutoff</button>
+    <p class="why">All four have a 1M window, 128K max output, and a June 2026 cutoff. They differ in price, speed label, default effort (Haiku and Opus <code>medium</code>, Sonnet and Fable <code>high</code>), and Haiku's long-prompt surcharge.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">From lesson 5: Haiku 5.5 at high effort costs more per call than at low effort on the same question. Where does the extra cost show up?</p>
+    <button class="opt">In a higher per-token price for the high effort</button>
+    <button class="opt" data-correct>In thinking tokens, billed at the output price</button>
+    <button class="opt">In input tokens, since effort adds a longer prompt</button>
+    <button class="opt">In a flat surcharge that each effort level adds</button>
+    <p class="why">Effort doesn't change the price. It changes how many tokens the model generates, and thinking tokens are billed as output. Read <code>usage.output_tokens_details.thinking_tokens</code> to see it.</p>
+  </div>
+  <p class="quiz-score"></p>
+</div>
+
+<h2>6. Experiment: two tiers × two efforts × five tasks (~20 min, about $1)</h2>
+
+<p>The script runs five tasks with checkable answers: labelling six support tickets (easy), a three-step precision/recall calculation (medium), a counting problem (hard), a filter, group-by and median over a 60-row table of orders (harder), and an eight-task sprint schedule returned as JSON (hardest). The schedule is checked rule by rule, and its finish day is compared with the optimum from a constraint solver (OR-Tools CP-SAT): day 12, though task order alone would allow day 11. It runs each task on four configs: Haiku 5.5 at <code>low</code> and <code>high</code>, and Opus 5.5 at <code>low</code> and <code>medium</code>. Each cell runs three times and is graded automatically. For each cell it prints the pass rate, mean output tokens, seconds, cost per call, and cost per pass.</p>
+
+<div class="box">
+  <span class="label">Predict first (3 min)</span>
+  Write these down before you run anything:
+  <ol>
+    <li>For each task, which is the cheapest config that passes 3 of 3?</li>
+    <li>On the hard task, does Haiku at <code>high</code> beat Opus at <code>low</code> on cost per pass? By roughly how much?</li>
+    <li>Which config is slowest, and is it the most expensive one?</li>
+  </ol>
+</div>
+
+<div class="box">
+  <span class="label">Do this</span>
+  <ol>
+    <li><strong>Log in if needed:</strong> <code>ant auth login</code> (or set <code>ANTHROPIC_API_KEY</code>).</li>
+    <li><strong>Run it.</strong> From <code>learning/llm-mechanics/</code>:
+<pre><code>../../.venv/bin/python experiments/tiers_api.py
+# cheaper first look: --repeats 1</code></pre></li>
+    <li><strong>Score your predictions.</strong> For each task, circle the cheapest cell that passed every time. Is it the same config for all three tasks? If it's different, that's an argument for routing.</li>
+    <li><strong>Look at the wrong answers.</strong> The last column prints them. A 670 on the codes task means the model dropped the "no adjacent repeats" rule. On the orders task, East means it dropped the date filter, and a gap of 72.91 means it dropped the status filter. On the schedule task, the column shows the first rule broken, or how far a valid plan is from day 12. Any plan that claims day 11 must break a rule. Is that a capability failure or an effort failure? What would tell the two apart?</li>
+    <li><strong>Question your own eval.</strong> If every config passes a task, what has that task told you? What would you change so it separates the configs?</li>
+    <li><strong>Price it.</strong> Put your measured tokens and pass rates into the comparer above. At 100,000 correct answers a month, what does choosing the wrong tier cost on each task?</li>
+  </ol>
+  Bring back the table. The cells you circled are your usage example.
+</div>
+
+<h2>Leading this</h2>
+<p>"Wrong model tier" is one of the mistakes your mission says you should catch in review, and it goes wrong in both directions. One team defaults every route to the top tier because nobody measured. Another team ships the small tier with no eval and finds out from users. Ask four questions in design review. <em>What eval justified this tier, and can I see the pass rates for the tier below?</em> <em>Was effort tried before tier?</em> <em>Is the cost estimate per correct answer, and can this route detect a wrong one?</em> <em>When the model retires or the price changes, who reruns the eval?</em> If a route has no eval, the tier choice is a guess, however senior the person who made it.</p>
+
+<div class="box">
+  <span class="label">Your turn: draft, don't copy</span>
+  Draft <strong>model tier</strong> in your own words in <code>dictionary/</code>, using your usual template. It's the last of Checkpoint 1's eight terms. In lesson 5 you put off a model-selection entry, so decide now whether selection belongs inside this one. Questions for your draft:
+  <ul>
+    <li>Define it without brand names. Haiku and Luna will be renamed; what stays true?</li>
+    <li>What did tier stop meaning on current models? Do you believe it will stay that way? Which fact from your context window entry is involved?</li>
+    <li>Where does effort go: here, or a link to your reasoning model entry? Which dial do you tell readers to try first, and on what evidence?</li>
+    <li>What is the cost fact a reader must leave with: price per token, or cost per correct answer? What does your own run show?</li>
+    <li>What should readers avoid? (Candidates: "always use the best model", "the cheapest model is the cheapest", "the provider's recommended model is the right one".) Check each one against your table.</li>
+  </ul>
+  Keep asking yourself: <em>what does my data actually show?</em> With three samples per cell, decide which claims you can make and which you can't. Bring the draft back and I'll challenge it.
+</div>
+
+<div class="box">
+  <span class="label">Primary source</span>
+  Anthropic, <a href="https://platform.claude.com/docs/en/about-claude/models/choosing-a-model">"Choosing the right model"</a> (10 min). It covers the two strategies, the selection matrix, and the line about evaluation sets. Then OpenAI's <a href="https://developers.openai.com/api/docs/guides/model-selection">"Model selection"</a> (10 min), for its task-to-model-and-effort list and its advice to keep "the lightest setting that meets your quality bar". As you read, notice where the two disagree.
+</div>
+
+<p><em>Anything unclear, or did a cell surprise you? Ask me. I'm your teacher, and a good follow-up question is often worth more than the next lesson.</em></p>
+
+<h3>Sources</h3>
+<ol style="font-size:0.85rem">
+  <li id="s1"><a href="https://platform.claude.com/docs/en/about-claude/models/overview">Anthropic, "Models overview"</a> (read 2026-11-27): the four latest models with prices, comparative latency, 1M context / 128K output, June 2026 cutoff, default effort, retirement dates; "start with Claude Opus 5.5 for most workloads"; Haiku 5.5 "for high-volume, latency-sensitive tasks such as classification, extraction, and routing."</li>
+  <li id="s2"><a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic, "Pricing"</a> (read 2026-11-27): per-model rates; Haiku 5.5's over-100K rate ($0.50 / $2.50) and that no other Claude 4.6+ model has a long-context surcharge; fast mode for Opus 5.5 at $8 / $40; Sonnet 5's introductory price becoming standard; "Choose Haiku for simple tasks, Sonnet for most production workloads, and Opus for the most complex reasoning."</li>
+  <li id="s3"><a href="https://platform.claude.com/docs/en/about-claude/models/choosing-a-model">Anthropic, "Choosing the right model"</a> (read 2026-11-27): capabilities, speed, cost, and effort; "Tuning effort is often a better lever than switching models"; efficiency-first vs capability-first; "Having a good evaluation set is the most important step in the process."</li>
+  <li id="s4"><a href="https://developers.openai.com/api/docs/models">OpenAI, "Models"</a> (read 2026-11-27): GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, and GPT-6 Luna, all 1.05M context / 128K output, with prices and supported effort levels.</li>
+  <li id="s5"><a href="https://developers.openai.com/api/docs/pricing">OpenAI, "Pricing"</a> (read 2026-11-27): standard rates; the long-context threshold of 272K input tokens; Fast and Ultrafast options.</li>
+  <li id="s6"><a href="https://developers.openai.com/api/docs/guides/model-selection">OpenAI, "Model selection"</a> (read 2026-11-27): "start with GPT-6.2 Sol at medium reasoning effort"; "a starting point"; "keep the lightest setting that meets your quality bar"; try the same model at two reasoning settings.</li>
+</ol>
+
+<footer class="lesson-foot">
+  <nav>
+    <span>Previous: <a href="0005-reasoning-models.html">Lesson 5, Reasoning models</a></span>
+    <span>Reference: <a href="../reference/model-tiers.html">Model tiers</a> · <a href="../reference/reasoning-models.html">Reasoning models</a> · <a href="../reference/context-budget.html">Context budget</a></span>
+    <span>Next: Lesson 7, Sampling (not yet written)</span>
+  </nav>
+</footer>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/tiers.js"></script>
+</body>
+</html>

@@ -1,0 +1,191 @@
+{
+ "status": "OPTIMAL",
+ "optimum": 12,
+ "chain_bound": 11,
+ "solve_seconds": 0.06,
+ "tasks": {
+  "A": [
+   12,
+   []
+  ],
+  "B": [
+   10,
+   [
+    "A"
+   ]
+  ],
+  "C": [
+   18,
+   []
+  ],
+  "D": [
+   8,
+   [
+    "B",
+    "C"
+   ]
+  ],
+  "E": [
+   16,
+   []
+  ],
+  "F": [
+   12,
+   [
+    "E"
+   ]
+  ],
+  "G": [
+   10,
+   [
+    "D",
+    "F"
+   ]
+  ],
+  "H": [
+   14,
+   [
+    "C"
+   ]
+  ]
+ },
+ "plan": {
+  "assignments": {
+   "A": "Blake",
+   "B": "Drew",
+   "C": "Drew",
+   "D": "Drew",
+   "E": "Alex",
+   "F": "Casey",
+   "G": "Drew",
+   "H": "Casey"
+  },
+  "work": [
+   {
+    "day": 1,
+    "developer": "Alex",
+    "task": "E",
+    "hours": 6
+   },
+   {
+    "day": 1,
+    "developer": "Drew",
+    "task": "C",
+    "hours": 6
+   },
+   {
+    "day": 2,
+    "developer": "Blake",
+    "task": "A",
+    "hours": 6
+   },
+   {
+    "day": 2,
+    "developer": "Drew",
+    "task": "C",
+    "hours": 6
+   },
+   {
+    "day": 3,
+    "developer": "Alex",
+    "task": "E",
+    "hours": 6
+   },
+   {
+    "day": 3,
+    "developer": "Blake",
+    "task": "A",
+    "hours": 6
+   },
+   {
+    "day": 3,
+    "developer": "Drew",
+    "task": "C",
+    "hours": 6
+   },
+   {
+    "day": 4,
+    "developer": "Casey",
+    "task": "H",
+    "hours": 2
+   },
+   {
+    "day": 4,
+    "developer": "Drew",
+    "task": "B",
+    "hours": 4
+   },
+   {
+    "day": 5,
+    "developer": "Alex",
+    "task": "E",
+    "hours": 4
+   },
+   {
+    "day": 5,
+    "developer": "Drew",
+    "task": "B",
+    "hours": 6
+   },
+   {
+    "day": 8,
+    "developer": "Casey",
+    "task": "F",
+    "hours": 6
+   },
+   {
+    "day": 8,
+    "developer": "Drew",
+    "task": "D",
+    "hours": 2
+   },
+   {
+    "day": 9,
+    "developer": "Casey",
+    "task": "F",
+    "hours": 6
+   },
+   {
+    "day": 9,
+    "developer": "Drew",
+    "task": "D",
+    "hours": 6
+   },
+   {
+    "day": 10,
+    "developer": "Casey",
+    "task": "H",
+    "hours": 6
+   },
+   {
+    "day": 10,
+    "developer": "Drew",
+    "task": "G",
+    "hours": 4
+   },
+   {
+    "day": 11,
+    "developer": "Casey",
+    "task": "H",
+    "hours": 6
+   },
+   {
+    "day": 11,
+    "developer": "Drew",
+    "task": "G",
+    "hours": 6
+   }
+  ],
+  "reviews": {
+   "A": 12,
+   "B": 10,
+   "C": 8,
+   "D": 12,
+   "E": 12,
+   "F": 12,
+   "G": 12,
+   "H": 12
+  },
+  "completion_day": 12
+ }
+}

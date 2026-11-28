@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference · Model tiers</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">LLM mechanics · Reference</div>
+  <h1>Model tiers</h1>
+  <p>From <a href="../lessons/0006-model-tiers.html">Lesson 6</a>. Two dials, tier and effort. Pick the cheapest cell that clears your quality bar <em>on your eval</em>.</p>
+</header>
+
+<h2>The ladders (read 2026-11-27; prices change, so re-check)</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Anthropic</th><th class="num">$ in / out</th><th>Speed</th><th>Default effort</th><th>OpenAI</th><th class="num">$ in / out</th></tr></thead>
+  <tbody>
+    <tr><td>Fable 5.2</td><td class="num">8 / 40</td><td>Moderate</td><td>high</td><td>GPT-6.2 Astra</td><td class="num">8 / 40</td></tr>
+    <tr><td>Opus 5.5</td><td class="num">4 / 20</td><td>Moderate</td><td>medium</td><td>GPT-6.2 Sol</td><td class="num">2 / 10</td></tr>
+    <tr><td>Sonnet 5.5</td><td class="num">2 / 10</td><td>Fast</td><td>high</td><td>GPT-6.1 Terra</td><td class="num">1 / 5</td></tr>
+    <tr><td>Haiku 5.5</td><td class="num">0.10 / 0.50*</td><td>Fastest</td><td>medium</td><td>GPT-6 Luna</td><td class="num">0.10 / 0.50</td></tr>
+  </tbody>
+  <caption>All Claude tiers: 1M context, 128K output, June 2026 cutoff. All OpenAI flagships: 1.05M / 128K. *Haiku 5.5 bills $0.50 / $2.50 for prompts over 100K tokens; OpenAI's long-context rates apply above 272K. Sources: <a href="https://platform.claude.com/docs/en/about-claude/models/overview">Anthropic models</a>, <a href="https://platform.claude.com/docs/en/about-claude/pricing">pricing</a>, <a href="https://developers.openai.com/api/docs/models">OpenAI models</a>, <a href="https://developers.openai.com/api/docs/pricing">pricing</a>.</caption>
+</table></div>
+
+<h2>Arithmetic</h2>
+<pre><code>cost per call     = in_tok × in_price + out_tok × out_price   (out includes thinking)
+cost per correct  = cost per call ÷ pass rate                 (only if failures are detectable)
+
+break-even: a cheaper tier may use up to (price ratio)× the tokens before it costs more
+  Haiku → Sonnet 20×    Sonnet → Opus 2×    Opus → Fable 2×      (output prices)
+  Luna  → Terra  10×    Terra  → Sol  2×    Sol  → Astra 4×</code></pre>
+
+<h2>The two dials</h2>
+<div class="table-wrap"><table>
+  <tbody>
+    <tr><th>Effort</th><td>More tokens at the same price. Try it first: "Tuning effort is often a better lever than switching models."<a class="cite" href="https://platform.claude.com/docs/en/about-claude/models/choosing-a-model">A</a></td></tr>
+    <tr><th>Tier</th><td>A higher price on every token. Move up when effort doesn't close the gap.</td></tr>
+    <tr><th>Speed</th><td>Labels only. Also sold separately (Anthropic fast mode, OpenAI Fast / Ultrafast). Measure it.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Provider "start here" advice (priors, not answers)</h2>
+<div class="table-wrap"><table>
+  <tbody>
+    <tr><th>Anthropic overview</th><td>Opus 5.5 for most workloads; Fable 5.2 when Opus at higher effort still falls short</td></tr>
+    <tr><th>Anthropic choosing page</th><td>Efficiency-first (Haiku, then upgrade) or capability-first (Opus, then cut)</td></tr>
+    <tr><th>Anthropic pricing page</th><td>Haiku for simple, Sonnet for most production, Opus for most complex</td></tr>
+    <tr><th>OpenAI model selection</th><td>GPT-6.2 Sol at medium for most workflows; "a starting point"</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Design-review questions</h2>
+<ol>
+  <li>What eval justified this tier, and what does the tier below score?</li>
+  <li>Was a higher effort on a smaller tier tried first?</li>
+  <li>Is the estimate per <em>correct</em> answer, and can this route detect a wrong one?</li>
+  <li>Does the prompt size cross a long-context price threshold?</li>
+  <li>When the model retires or the price changes, who reruns the eval?</li>
+</ol>
+</main>
+</body>
+</html>
