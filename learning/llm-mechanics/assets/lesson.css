@@ -187,3 +187,12 @@ footer.lesson-foot nav { display: flex; justify-content: space-between; gap: 1re
 .cost .budget-field input { width: 8rem; }
 .cost-think { background: repeating-linear-gradient(45deg, var(--accent) 0 4px, var(--code-bg) 4px 8px); }
 .cost-total { font-size: 0.95rem; margin: 0.7rem 0 0; font-variant-numeric: tabular-nums; }
+
+/* Cost per correct answer comparer (assets/tiers.js) */
+.tiers { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.1rem; margin: 1.4rem 0; }
+.tiers input { font: inherit; font-size: 0.85rem; color: var(--fg); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 0.15rem 0.3rem; width: 4.6rem; text-align: right; }
+.tiers td.num { font-variant-numeric: tabular-nums; vertical-align: middle; }
+.tiers-price { font-weight: 400; font-size: 0.72rem; color: var(--muted); }
+.tiers tr.tiers-best { background: var(--ok-bg); }
+.tiers .budget-field input { width: 9rem; text-align: left; }
+.tiers-foot { font-size: 0.85rem; color: var(--muted); margin: 0.6rem 0 0; }

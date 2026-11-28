@@ -45,6 +45,14 @@ Prices and limits change often. Every number used in a lesson cites the page and
   Adaptive thinking, `display` (omitted default on Claude 5 models; summaries come from a different model; raw chain of thought never returned), billed vs visible output, `usage.output_tokens_details.thinking_tokens`, prior-turn thinking billed as input on keep-all models, effort levels and per-model defaults (read 2026-11-25). Use for: lesson 5; the "Extended thinking" page is now legacy (`budget_tokens`).
 - Karpathy Deep Dive (above), chapters from 2:07:28 (SFT to RL, RL, DeepSeek-R1, AlphaGo) to 2:48:26. Use for: lesson 5's primary source.
 
+### Model tiers (lesson 6)
+
+- [Anthropic: Choosing the right model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)
+  Criteria (capabilities, speed, cost, effort); "Tuning effort is often a better lever than switching models"; efficiency-first (Haiku) vs capability-first (Opus) strategies; selection matrix; "a good evaluation set is the most important step" (read 2026-11-27). Use for: lesson 6's primary source.
+- [OpenAI: Model selection](https://developers.openai.com/api/docs/guides/model-selection)
+  "Start with GPT-6.2 Sol at medium reasoning effort"; task-to-model-and-effort list; "keep the lightest setting that meets your quality bar" (read 2026-11-27). Use for: lesson 6, the provider-neutral contrast.
+- Note (2026-11-27): Anthropic's own pages give three different defaults (overview: Opus 5.5; choosing page: Haiku or Opus by strategy; pricing page: Sonnet for most production). Lesson 6 uses this as the "priors disagree" point.
+
 ### Variance and reliability (area 2, 5)
 
 - [Article: "Defeating Nondeterminism in LLM Inference" (Thinking Machines, 2025)](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)
@@ -110,4 +118,4 @@ Podcast notes below come from show notes and summaries; marked _not yet listened
 - **Provider-neutral latency numbers** (time to first token, tokens/sec by model tier): no primary source yet; independent benchmarks (e.g. Artificial Analysis) need vetting before use.
 - **OpenAI pricing and Batch API pages**: not yet read; needed for side-by-side numbers.
 - **Messages → token sequence (chat templates)**: filled by the HF chat templates guide (2026-11-18). Anthropic and OpenAI don't publish their hosted models' formats.
-- **Model tiers**: provider model-overview pages for the current family trade-offs.
+- **Model tiers**: filled 2026-11-27 (see "Model tiers" above). Latency is still labels only.

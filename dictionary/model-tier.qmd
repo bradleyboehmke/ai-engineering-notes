@@ -1,0 +1,505 @@
+---
+title: "Model tier"
+type: term
+theme: llm-mechanics
+stage: 1
+lens: practitioner
+prereqs: [token, context-window, reasoning-model]
+maturity: draft
+date: 2026-11-28
+video: ""
+resources:
+  - widgets/tier-cost.js
+  - widgets/tier-cost.css
+---
+
+::: {.callout-tip .definition title="Definition"}
+A model tier is one rung on a provider's ladder of models from the same
+generation, each sold at a different mix of capability, speed, and price per
+[token](token.qmd). The lower rungs generally answer faster and cost less per
+token, and the higher rungs are built for harder work and cost more. A tier is
+only half of what sets the cost and quality of a request. The other half is
+effort, which steers how much the model spends thinking and, therefore, how much
+it outputs, so choosing well means measuring your own task.
+:::
+
+One family of models, sold at several price points. You pick the point by
+measuring your own task, not by ranking the names.
+
+## More context
+
+### What are the two dials?
+
+Let's start with a picture. Every request you send has two settings that change
+what you pay and what you get back. One is the rung you pick. The other is the
+effort you ask for. Put them side by side and you get a grid.
+
+![](images/model-tier-dials.svg){fig-alt="A grid with three rows for the smaller, middle and larger rungs and three columns for low, medium and high effort. Each cell holds a pass rate, a time and a cost per call. One cell, middle rung at low effort, is highlighted as an example of the cheapest cell that clears your quality bar."}
+
+Each cell holds three numbers you measure for your own task. The highlighted
+cell is an example. It won't always land in the same place, and it can differ
+from task to task.
+
+- **The rung changes the price of every token.** Moving up a rung multiplies the
+  per-token price, on input and output alike.
+- **Effort changes how many tokens.** The price per token stays put, but the
+  model writes more or less before it's done. Thinking tokens are billed as
+  output, which is covered in [Reasoning model](reasoning-model.qmd).
+- **They trade off.** A cheap rung that writes a lot can still cost less than an
+  expensive rung that writes a little, right up until the cheap rung can't do the
+  task at all.
+
+### What differs between tiers, and what doesn't?
+
+If tiers are rungs on one ladder, what changes as you climb? Let's look at a real
+ladder, which is also where the brand names finally show up. These are
+Anthropic's four latest models.
+
+| Rung | Model | \$ in / out per MTok | Latency label | Default effort | Context window | Max output | Reliable knowledge cutoff |
+|---|---|---:|---|---|---:|---:|---|
+| Top | Fable 5.2 | 8 / 40 | Moderate | `high` | 1M | 128K | Jun 2026 |
+| Default | Opus 5.5 | 4 / 20 | Moderate | `medium` | 1M | 128K | Jun 2026 |
+| Mid | Sonnet 5.5 | 2 / 10 | Fast | `high` | 1M | 128K | Jun 2026 |
+| Small | Haiku 5.5 | 0.10 / 0.50\* | Fastest | `medium` | 1M | 128K | Jun 2026 |
+
+: Read from Anthropic's [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) and [pricing](https://platform.claude.com/docs/en/about-claude/pricing) pages on 2026-11-28. "Default" is the rung Anthropic's overview says to start with. \*Prompts up to 100K tokens only (more on that below).
+
+- **What differs: capability.** This is the reason the ladder exists. The higher
+  rungs are meant for harder reasoning and longer, more open-ended work.
+- **What differs: speed.** Anthropic publishes only labels (fastest, fast,
+  moderate), not numbers, so you measure seconds on your own task.
+- **What differs: price.** From the small rung to the mid rung the price goes up
+  20 times. Each step above that is 2 times. Output costs 5 times input on every
+  rung of this ladder.
+- **What differs: default effort.** Two rungs default to `medium` and two to
+  `high`, so leaving effort unset means the rung you pick also picks your effort.
+- **What doesn't differ, on these models: the
+  [context window](context-window.qmd).** All four hold 1M tokens, with the same
+  128K cap on output.
+- **What doesn't differ, on these models: how recent the knowledge is.** All four
+  list the same reliable knowledge cutoff.
+
+::: {.callout-note title="True today, not a law"}
+"Same window, same cutoff" describes this generation, not tiers in general. An
+older small model in the [Context window](context-window.qmd) entry had a 200K
+window and a 64K output cap, so size used to be part of the choice. Another
+provider's current four models share a 1.05M window and a 128K output cap, but
+they list two different cutoffs: May 18, 2026 for the largest and smallest, and
+Jun 1, 2026 for the two in between
+([OpenAI, Models](https://developers.openai.com/api/docs/models), read
+2026-11-28). Even where a property varies, it doesn't have to follow the order of
+the ladder. Check the model's own page before you plan around either one.
+:::
+
+### What is effort, and how does it move across tiers and families?
+
+If the window and the cutoff don't change when you move up, what's left that you
+can turn? Effort. It's a setting you send with each request that tells the model
+how much to work, and it applies to the whole response, answer text included,
+and not only to thinking. On Anthropic's API it's `output_config.effort`. On
+OpenAI's it's `reasoning.effort`. The
+[Reasoning model](reasoning-model.qmd#what-is-effort) entry covers what it does
+to thinking tokens. Here's what matters for choosing a tier.
+
+- **It's a signal, not a budget.** Lower effort doesn't cap the tokens at a fixed
+  number. The model just tends to spend fewer of them, so the same level can mean
+  a different spend on a different model.
+- **Defaults differ by model.** On the ladder above, the default rung and the
+  small rung start at `medium`, and the other two start at `high`. If you move a
+  route to a different rung and don't set effort, you've changed two things at
+  once.
+- **The levels you can use differ by model, even inside one provider.** OpenAI's
+  models page lists `low` to `max` for its largest two models, and adds `none` for
+  its smallest two (read 2026-11-28). Check each model's page before you assume a
+  level exists.
+- **Not every model has it.** Not all models let you control effort, but it's
+  becoming more common in newer models. Some models also let you switch thinking
+  off and some don't (the [Reasoning model](reasoning-model.qmd) entry has the
+  details).
+- **Try it before you climb.** Anthropic's
+  [selection guide](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)
+  says tuning effort is often a better lever than switching models. OpenAI's
+  [model selection guide](https://developers.openai.com/api/docs/guides/model-selection)
+  says to keep the lightest setting that meets your quality bar, and to compare
+  the same model at two settings on a few tasks you do often. Both pages read
+  2026-11-28.
+
+That advice isn't guaranteed to be enough, and you'll see it in the run below: on
+the hardest task, raising the effort on the small rung didn't get it to an answer
+within the 16,000-token cap I set.
+
+### What goes into the cost?
+
+The price per token is the number on the pricing page. What you actually pay for
+is a correct answer. Let's pull the pieces apart.
+
+- **Price per token, input and output.** Both go up as you climb the ladder, and
+  output is the expensive side.
+- **Output tokens, thinking included.** Thinking tokens are billed at the output
+  price. This is where effort shows up on your bill.
+- **Prompt size.** The small rung above is \$0.10 in and \$0.50 out only for
+  prompts up to 100K tokens. Past that, the whole request is billed at \$0.50 and
+  \$2.50, even if part of the prompt is a cache hit. The page lists no such
+  surcharge for the other three
+  ([Anthropic, Pricing](https://platform.claude.com/docs/en/about-claude/pricing),
+  read 2026-11-28). So "which rung is cheapest" can depend on how long your prompt
+  is. The [Context window](context-window.qmd) entry shows how to size a prompt
+  before you send it.
+- **Discounts.** The batch API takes 50% off input and output. Prompt caching
+  bills a cache hit at a fraction of the input price, and the fraction differs by
+  model. Cached tokens still fill the context window.
+- **Speed you buy separately.** Anthropic sells a fast mode for its default rung
+  at \$8 in and \$40 out, which is the top rung's price, and it isn't available
+  with the batch API. Other providers sell faster options too. So you can pay for
+  speed without changing rung.
+- **Retries and failures.** A call that fails still bills for every token it
+  wrote. One that runs into `max_tokens` bills the whole cap and gives you nothing
+  (the schedule task below shows it).
+- **People's time.** Reviewing, fixing, and apologizing for wrong answers never
+  shows up in a usage field, and it usually costs more than the tokens did.
+
+Which of these matter most depends on the task, so let's look at what an actual
+run showed.
+
+## Usage example
+
+### See it for yourself
+
+Let's measure it. The script
+[`tiers_api.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/tiers_api.py)
+sends the same five tasks to two rungs at two efforts each, three times per cell,
+and grades every answer automatically. Here's the part that matters:
+
+```python
+CONFIGS = [
+    ("Haiku 5.5 low",   "claude-haiku-5-5", "low",    0.10, 0.50),
+    ("Haiku 5.5 high",  "claude-haiku-5-5", "high",   0.10, 0.50),
+    ("Opus 5.5 low",    "claude-opus-5-5",  "low",    4.00, 20.00),
+    ("Opus 5.5 medium", "claude-opus-5-5",  "medium", 4.00, 20.00),
+]
+
+r = client.messages.create(
+    model=model,
+    max_tokens=cap,           # thinking counts toward this cap
+    output_config={"effort": effort},
+    messages=[{"role": "user", "content": prompt}],
+)
+cost = (u.input_tokens * p_in + u.output_tokens * p_out) / 1e6
+```
+
+The five tasks run from easy to hard, and each has an answer the script can
+check:
+
+- **tickets (easy):** label six support tickets as billing, bug, feature, or
+  account. Each ticket has one clear label ("My card was charged twice" is
+  billing), so this is plain classification, the high-volume kind of work small
+  models are sold for.
+- **churn (medium):** precision and recall arithmetic in three steps. A churn
+  model flags 8% of 50,000 customers with 35% precision and 70% recall. How many
+  customers churned, how many did the model miss, and what's the precision after
+  the threshold moves? Each step feeds the next, so an early slip carries
+  through. The answer is 2,000 churned, 600 missed, and 28.33% precision.
+- **codes (hard):** a counting problem. How many 4-digit codes have digits that
+  sum to 18 and never repeat a digit in two adjacent positions? The answer is 538. A wrong answer of 670 means the model dropped one of the rules: it's the
+  count without the adjacency rule.
+- **orders (harder):** filter, group, and take medians over a 60-row table of
+  orders, then compare the top two regions. The table sits in the prompt as CSV.
+  Only completed orders from Q3 count, and the answer is the region with the
+  highest median, its gap to the runner-up, and how many of its orders are over
+  \$500 (West, 82.46, 7). It's the closest of the five to an everyday analytics
+  question, and each wrong answer points to the step that was missed: East
+  means the date filter was dropped, and a gap of 72.91 means the status filter
+  was dropped.
+- **schedule (hardest):** plan an 8-task, 4-person sprint as JSON, finishing as
+  early as possible. The tasks have hours and dependencies, and the rules stack
+  up: nobody works weekends, one developer is off Tuesdays and Thursdays, two
+  others can't work the same day, nobody works more than 6 hours a day, and one
+  developer must spend an hour reviewing every task after it's done. A checker
+  ([`schedule_task.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/schedule_task.py))
+  verifies every rule and compares the finish day with the optimum a solver
+  proved, which is day 12. Task order alone would allow day 11, so a plan that
+  claims day 11 has broken a rule. A pass means valid *and* optimal.
+
+Here's the full run. Each line sums up one task; click it to see all four configs. Pass is out of three. The cost and time columns are means.
+
+::: {.tier-results}
+<details>
+<summary><strong>tickets</strong>: all four configs passed 3 of 3</summary>
+
+| Config | Pass | Out tok | Sec | \$ / call | \$ / pass | Wrong answers seen |
+|---|---:|---:|---:|---:|---:|---|
+| Haiku 5.5 low | 3/3 | 64 | 0.7 | 0.00005 | 0.00005 | |
+| Haiku 5.5 high | 3/3 | 203 | 1.3 | 0.00012 | 0.00012 | |
+| Opus 5.5 low | 3/3 | 183 | 2.3 | 0.00439 | 0.00439 | |
+| Opus 5.5 medium | 3/3 | 208 | 2.4 | 0.00489 | 0.00489 | |
+
+</details>
+
+<details>
+<summary><strong>churn</strong>: all four configs passed 3 of 3</summary>
+
+| Config | Pass | Out tok | Sec | \$ / call | \$ / pass | Wrong answers seen |
+|---|---:|---:|---:|---:|---:|---|
+| Haiku 5.5 low | 3/3 | 539 | 2.5 | 0.00029 | 0.00029 | |
+| Haiku 5.5 high | 3/3 | 492 | 2.2 | 0.00026 | 0.00026 | |
+| Opus 5.5 low | 3/3 | 439 | 4.3 | 0.00946 | 0.00946 | |
+| Opus 5.5 medium | 3/3 | 437 | 4.3 | 0.00943 | 0.00943 | |
+
+</details>
+
+<details>
+<summary><strong>codes</strong>: all four configs passed 3 of 3</summary>
+
+| Config | Pass | Out tok | Sec | \$ / call | \$ / pass | Wrong answers seen |
+|---|---:|---:|---:|---:|---:|---|
+| Haiku 5.5 low | 3/3 | 2,286 | 10.0 | 0.00115 | 0.00115 | |
+| Haiku 5.5 high | 3/3 | 1,861 | 8.5 | 0.00094 | 0.00094 | |
+| Opus 5.5 low | 3/3 | 1,286 | 11.7 | 0.02606 | 0.02606 | |
+| Opus 5.5 medium | 3/3 | 1,265 | 11.3 | 0.02564 | 0.02564 | |
+
+</details>
+
+<details>
+<summary><strong>orders</strong>: Haiku 5.5 at high effort passed 1 of 3, the rest 3 of 3</summary>
+
+| Config | Pass | Out tok | Sec | \$ / call | \$ / pass | Wrong answers seen |
+|---|---:|---:|---:|---:|---:|---|
+| Haiku 5.5 low | 3/3 | 1,916 | 6.6 | 0.00109 | 0.00109 | |
+| Haiku 5.5 high | 1/3 | 2,166 | 7.0 | 0.00121 | 0.00364 | region: west, gap: 180.22, count: 7 (twice) |
+| Opus 5.5 low | 3/3 | 1,534 | 11.5 | 0.03594 | 0.03594 | |
+| Opus 5.5 medium | 3/3 | 1,873 | 13.3 | 0.04271 | 0.04271 | |
+
+</details>
+
+<details>
+<summary><strong>schedule</strong>: Haiku 5.5 passed 0 of 3 at both efforts (hit the token cap), Opus 5.5 passed 3 of 3 at both</summary>
+
+| Config | Pass | Out tok | Sec | \$ / call | \$ / pass | Wrong answers seen |
+|---|---:|---:|---:|---:|---:|---|
+| Haiku 5.5 low | 0/3 | 16,000 | 78.8 | 0.00805 | never | `[max_tokens]` (no valid JSON), all three |
+| Haiku 5.5 high | 0/3 | 16,000 | 74.9 | 0.00805 | never | `[max_tokens]` (no valid JSON), all three |
+| Opus 5.5 low | 3/3 | 3,829 | 40.4 | 0.07849 | 0.07849 | |
+| Opus 5.5 medium | 3/3 | 5,259 | 52.8 | 0.10709 | 0.10709 | |
+
+</details>
+
+:::
+
+Total spent on the run: \$1.0960. \$ / pass is the cost of the whole cell divided by its passing calls, which is the cost of one correct answer if you retried until a call passed and could tell when it had.
+
+Notice anything? Let's go through what the tables show.
+
+- **The small rung was the cheapest passing config on four of the five tasks.**
+  Only on the hardest task did the bigger rung pass where the small rung didn't,
+  within the 16,000-token cap I set. The per-token price gap is 40 times, and the
+  per-call gap between the cheapest 3-of-3 configs on each rung ran from 27 times
+  (codes) to 88 times (tickets). It moved because the two rungs didn't write the
+  same number of tokens.
+- **Raising effort on the small rung wasn't a clean token dial.** High wrote more
+  than low on tickets (203 against 64) and orders, and fewer on churn (492 against 539) and codes (1,861 against 2,286). Those are means of three calls, so I
+  wouldn't read a direction into the small gaps.
+- **The small rung at high effort got the wrong answer on orders twice.** Both
+  wrong answers were identical: right region, right count, and a gap of 180.22
+  instead of 82.46. I recomputed the table, and 180.22 is the top region's median
+  minus the *third* region's (667.65 minus 487.43). The second-highest median was
+  585.19. Even so, this config's cost per correct answer (\$0.00364) was about a
+  tenth of the bigger rung's (\$0.03594), but only because my grader could see the
+  failure.
+- **On schedule, both small-rung configs failed all six times, and each failure
+  cost the whole cap.** Every call ran to 16,000 tokens, hit `max_tokens`, and
+  returned no JSON, which is \$0.00805 for nothing. The bigger rung finished in
+  about 3,800 to 5,300 tokens and passed every time at the proven optimum. I can't
+  say whether the small rung would have finished with a bigger cap, because I
+  didn't test that. Raising its effort didn't help within this cap.
+- **No task separated the two bigger-rung efforts.** Low and medium both passed
+  everything. Medium cost 11% more per call on tickets, 19% more on orders, and
+  36% more on schedule, and about the same on churn and codes. An eval that every
+  config passes can't say whether the extra effort bought anything.
+- **The slowest cell wasn't the most expensive.** The slowest was the small rung
+  at low effort on schedule (78.8 seconds, and it failed). The most expensive per
+  call was the bigger rung at medium effort on schedule (\$0.10709).
+
+::: {.callout-note title="What three samples can and can't say"}
+Three calls per cell is a tiny sample. It's enough to say that on the schedule
+task the small rung failed and the bigger rung passed, because 0 of 6 against 6
+of 6 is a big gap and the failure mode was the same every time. It isn't enough
+to say that high effort is worse than low on orders (1 of 3 against 3 of 3), or
+that any of these configs would pass 99% of the time in production. And each
+task is a single task. Treat the table as five measurements, not as a ranking of
+the rungs.
+:::
+
+::: {.callout-tip title="Try it yourself"}
+Run the same experiment in your browser:
+[open the notebook in Colab](https://colab.research.google.com/github/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/tiers_api.ipynb).
+It runs the same five tasks and four configs as
+[`tiers_api.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/tiers_api.py),
+grades every answer, and charts the cost per correct answer. You can pick which
+tasks to run and how many repeats.
+
+**You'll need your own Anthropic API key.** The notebook asks for it in a hidden
+prompt or reads it from Colab Secrets, so it's never saved in the notebook. The
+calls are billed to your account: **a full run (60 calls) costs about \$1**, and
+fewer tasks or repeats cost less.
+:::
+
+### Price it per correct answer
+
+Look back at the run. On the orders task, the small rung at high effort cost
+\$0.00121 a call, about 30 times less than the bigger rung's cheapest config. But
+it passed only one of three. So what does a *correct* answer cost? That's the
+number that matters: the cost per call divided by the pass rate, which is the
+\$ / pass column in the table above. Here it comes to \$0.00364. A config that
+never passes, like both small-rung configs on the schedule task, has no cost per
+correct answer at all.
+
+The idea rests on two assumptions: you retry until a call passes, *and you can
+tell when one hasn't*. My script has a grader that checks every answer, so the
+assumption holds. On a route where it doesn't, the pass rate matters more than
+the price, because a wrong answer that ships costs more than the tokens. The
+calculator below is loaded with the run above. Pick a task and change any number.
+
+```{=html}
+<link rel="stylesheet" href="widgets/tier-cost.css">
+<div class="tier-cost"></div>
+<script src="widgets/tier-cost.js"></script>
+```
+
+- **Check the math first.** With nothing edited, the \$ / call column should
+  match the "Script printed" column. In 18 of the 20 cells it matches exactly.
+  The other two differ by \$0.00001, because the script prints means of whole
+  token counts.
+- **Then change a number.** Set the small rung's passes to 3 on the order task
+  and watch its cost per correct answer fall to the per-call cost. Set the volume
+  to 100,000 and read the last column as a monthly bill.
+
+Prices: Anthropic pricing page, read 2026-11-28, for prompts up to 100K tokens
+(\$0.10 / \$0.50 per MTok for the small rung, \$4 / \$20 for the default rung).
+The script doesn't print input tokens, so I backed them out of the default rung's
+printed \$ / call for each task. They reproduce the printed costs within
+rounding. The calculator also assumes every model counts the same number of
+tokens for the same prompt, which isn't true: each model's
+[tokenizer](tokenizer.qmd) can split the same text differently.
+
+## Leading this
+
+If you're leading a project, or reviewing one, you probably won't pick the tier
+yourself. Your job is to make sure someone measured. "Wrong tier" fails in both
+directions: one team defaults every route to the top rung because nobody tested
+the one below, and another ships the small rung with no eval and hears about it
+from users. Here's what to keep in mind.
+
+- **Ask what eval justified the tier.** And ask to see the results for the rung
+  below it. If a route has no eval, the choice is a guess, however senior the
+  person who made it.
+- **Ask whether effort was tried before the tier.** It's the cheaper experiment,
+  because the price per token doesn't change. It isn't guaranteed to be enough,
+  so ask what the data said.
+- **Ask for cost per correct answer, not price per token.** Then ask whether the
+  route can tell when an answer is wrong. If it can't, the pass rate matters more
+  than the price, because a wrong answer that ships costs more than the tokens.
+- **Ask about the cap.** A call that runs into `max_tokens` bills everything it
+  wrote and returns nothing usable. Someone should be watching the stop reason,
+  and the retry policy shouldn't keep paying for the same failure.
+- **Don't assume one choice fits every route.** The model is a parameter on each
+  request, so a cheap rung can handle the checkable work while the hard cases go
+  up a rung. My run's cheapest cell was different for different tasks.
+- **Treat the choice as having an expiry date.** Prices move, new generations
+  arrive, and old models retire (the models overview points to a models API for
+  checking lifecycle). Put the date next to every number in the design doc, keep
+  the eval, and name who reruns it.
+
+::: {.callout-note title="My take"}
+I'd stop asking "which model is best?" and ask "what's the cheapest cell that
+clears my bar, on my task?" In my run that cell was the small rung on four tasks
+and the bigger rung on one. That's the case for measuring each route and keeping
+the eval, and against a company-wide default.
+:::
+
+## What to avoid
+
+- *"Always use the best model."* Capability you don't need is cost, not
+  insurance. On the ticket task all four configs passed, and the cheapest
+  bigger-rung config cost 88 times what the cheapest small-rung config did. In my
+  run the bigger rung earned its price on one task out of five.
+- *"The cheapest model is the cheapest."* Price per token isn't the cost of a
+  correct answer. On the schedule task the small rung billed \$0.00805 per call
+  and never produced an answer. On orders it passed 1 of 3, so each correct
+  answer cost three times its per-call price. And with a long prompt, the small
+  rung's price jumps to five times its base rate.
+- *"The provider's recommended model is the right one."* Recommendations are
+  starting points, and they disagree. Anthropic's overview says to start with its
+  default rung, its selection guide offers a start-small path as well, and OpenAI
+  says to start with its own default at medium effort. In my run the default rung
+  wasn't the cheapest passing config on four of five tasks.
+- *"More effort can stand in for a bigger rung."* It's worth trying first, but
+  don't assume it will. On the schedule task the small rung ran out of its
+  16,000-token cap at high effort just as it did at low, so in my run more effort
+  didn't close the gap.
+- *"A bigger tier means a bigger window or fresher knowledge."* On today's models
+  it doesn't, and the exceptions don't follow the order of the ladder. Look the
+  numbers up for the model you're using.
+- *"It passed 3 out of 3, so it works."* That's a sample of three on one task. It
+  tells you the config is worth a bigger test, not that it's safe to ship.
+
+## Related terms
+
+- **[Reasoning model](reasoning-model.qmd).** Where effort and thinking tokens
+  are covered, and why the cost depends on output tokens you may not see.
+- **[Context window](context-window.qmd).** One of the things that no longer
+  separates today's tiers.
+- **[Base model & post-training](base-model.qmd).** Where the models on every
+  rung come from.
+- **[Token](token.qmd).** The unit that every price on this page is quoted in.
+- **[Next-token prediction](next-token-prediction.qmd).** The loop that every
+  rung runs, which is why more tokens means more cost.
+- **Effort.** A per-request setting that steers how much the model works, as a
+  signal and not a hard budget.
+- **Cost per correct answer.** The cost per call divided by the pass rate, which
+  only exists if you can detect a wrong answer.
+- **Model selection.** Choosing a rung and an effort for a task by measuring.
+  This entry covers it in brief, and there's no separate entry yet.
+- **Eval set.** A set of your own tasks with checkable answers, which is what the
+  choice should rest on.
+- **Routing.** Sending different requests to different rungs.
+- **Prompt caching.** Reusing a repeated prompt prefix at a lower price, which
+  doesn't shrink the window.
+- **Batch API.** A discounted way to run requests that don't need an immediate
+  answer.
+
+## Sources
+
+- Terminal output from
+  [`learning/llm-mechanics/experiments/tiers_api.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/tiers_api.py)
+  against the Anthropic API: 5 tasks, 4 configs, 3 repeats per cell (60 calls),
+  recorded 2026-11-28 with the `anthropic` Python SDK 2.10.0. Models were
+  `claude-haiku-5-5` at `low` and `high` effort and `claude-opus-5-5` at `low`
+  and `medium`, with `max_tokens` of 8,000 (16,000 for schedule). The table above
+  was transcribed from the terminal output of that run. The schedule task is
+  graded by
+  [`schedule_task.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/schedule_task.py)
+  against the solver optimum saved in
+  [`schedule_solution.json`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/schedule_solution.json)
+  (status OPTIMAL, day 12, with task order alone allowing day 11).
+- Things I checked rather than copied: the expected orders answer (west, 82.46,
+  7) and the source of the 180.22 miss, both recomputed from the script's seeded
+  table; and the calculator's input-token figures, which the script doesn't
+  print. I backed them out of the default rung's \$ / call and checked that they
+  reproduce the printed costs to within \$0.00001.
+- [Anthropic, Models overview](https://platform.claude.com/docs/en/about-claude/models/overview):
+  prices, latency labels, windows, cutoffs, default effort, which rung to start
+  with, read 2026-11-28.
+- [Anthropic, Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model):
+  effort versus switching, the two strategies, evaluation sets, read 2026-11-28.
+- [Anthropic, Pricing](https://platform.claude.com/docs/en/about-claude/pricing):
+  the small rung's long-prompt rate, batch discount, caching, fast mode, read
+  2026-11-28.
+- [Anthropic, Effort](https://platform.claude.com/docs/en/build-with-claude/effort):
+  soft signal, applies to all tokens in the response, model defaults, read
+  2026-11-28.
+- [OpenAI, Models](https://developers.openai.com/api/docs/models): windows,
+  cutoffs, effort values, read 2026-11-28.
+- [OpenAI, Model selection](https://developers.openai.com/api/docs/guides/model-selection):
+  start point, two settings, lightest setting, read 2026-11-28.
+- [OpenAI, Pricing](https://developers.openai.com/api/docs/pricing), read
+  2026-11-28.
