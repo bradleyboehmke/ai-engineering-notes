@@ -146,8 +146,8 @@ which ones work depends on the model.
   ([Anthropic, Effort](https://platform.claude.com/docs/en/build-with-claude/effort),
   read 2026-11-26). Leaving effort unset means a model change can quietly change
   your bill.
-- **Choosing a level is a model-selection question.** That gets its own entry
-  later. Here, effort is the thing the usage field lets you measure.
+- **Choosing a level is a model-selection question.** That's covered in
+  [Model tier](model-tier.qmd). Here, effort is the thing the usage field lets you measure.
 
 ::: {.callout-note title="You can't always turn it off"}
 On Claude Opus 5.5, thinking is always on. A request with
@@ -366,8 +366,8 @@ measure it on my own inputs before I trust an estimate.
   generating more tokens, instead of using a bigger model.
 - **Reinforcement learning.** Training by generating attempts and rewarding the
   good ones, the route to the reasoning habit.
-- **Model selection.** Choosing a model and an effort level for a task. A later
-  entry.
+- **[Model tier](model-tier.qmd).** Choosing a model and an effort level for a
+  task.
 
 ## Sources
 

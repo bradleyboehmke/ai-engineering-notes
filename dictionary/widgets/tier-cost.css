@@ -1,0 +1,45 @@
+/* Cost-per-correct-answer calculator (widgets/tier-cost.js). Uses the site's
+   Bootstrap variables where they exist, so it follows the Quarto theme. */
+.tier-cost {
+  --tr-line: var(--bs-border-color, #dee2e6);
+  --tr-muted: var(--bs-secondary-color, #6c757d);
+  --tr-surface: var(--bs-body-bg, #fff);
+  --tr-free: var(--bs-tertiary-bg, #f1f3f5);
+  --tr-ok-bg: var(--bs-success-bg-subtle, #d1e7dd);
+  --tr-ok-ink: var(--bs-success-text-emphasis, #0a3622);
+  border: 1px solid var(--tr-line);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem;
+  margin: 1.2rem 0;
+  font-size: 0.95rem;
+}
+.tier-cost .tr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem 1rem; margin-bottom: 0.9rem; }
+@media (max-width: 640px) { .tier-cost .tr-grid { grid-template-columns: 1fr; } }
+.tier-cost .tr-field { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--tr-muted); min-width: 0; }
+.tier-cost select, .tier-cost input[type=number] {
+  font: inherit; font-size: 0.9rem; color: var(--bs-body-color, #212529); background: var(--tr-surface);
+  border: 1px solid var(--tr-line); border-radius: 6px; padding: 0.35rem 0.5rem; margin-top: 0.2rem; width: 100%;
+}
+.tier-cost .tr-scroll { overflow-x: auto; }
+.tier-cost table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin: 0; }
+.tier-cost th, .tier-cost td { padding: 0.45rem 0.4rem; border-bottom: 1px solid var(--tr-line); vertical-align: middle; text-align: left; }
+.tier-cost th { font-weight: 600; color: var(--tr-muted); white-space: nowrap; }
+.tier-cost .tr-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tier-cost td input[type=number] { width: 4.6rem; padding: 0.2rem 0.35rem; margin: 0; text-align: right; font-size: 0.82rem; }
+.tier-cost .tr-cfg strong { white-space: nowrap; }
+.tier-cost .tr-cfg small { display: block; color: var(--tr-muted); font-size: 0.7rem; }
+.tier-cost .tr-printed { color: var(--tr-muted); }
+.tier-cost tr.tr-best td { background: var(--tr-ok-bg); color: var(--tr-ok-ink); }
+.tier-cost tr.tr-best .tr-cfg small, .tier-cost tr.tr-best .tr-printed { color: var(--tr-ok-ink); }
+.tier-cost .tr-status { margin-top: 0.9rem; padding: 0.6rem 0.8rem; border-radius: 6px; background: var(--tr-free); line-height: 1.5; }
+.tier-cost .tr-extra { margin-top: 0.5rem; font-size: 0.85rem; color: var(--tr-muted); }
+
+/* Collapsible per-task results on the Model tier page (.tier-results div). */
+.tier-results { margin: 1rem 0 1.2rem; border-top: 1px solid var(--bs-border-color, #dee2e6); }
+.tier-results details { border-bottom: 1px solid var(--bs-border-color, #dee2e6); }
+.tier-results summary { cursor: pointer; padding: 0.6rem 0.2rem; list-style-position: outside; margin-left: 1.1rem; }
+.tier-results summary:hover strong { text-decoration: underline; }
+.tier-results details[open] summary { color: var(--bs-secondary-color, #6c757d); }
+.tier-results details table { margin: 0.2rem 0 0.9rem; }
+.tier-results col { width: auto !important; }
+.tier-results td:first-child { white-space: nowrap; }
