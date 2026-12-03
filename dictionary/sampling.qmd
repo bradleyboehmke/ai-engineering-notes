@@ -1,0 +1,445 @@
+---
+title: "Sampling"
+type: term
+theme: llm-mechanics
+stage: 1
+lens: practitioner
+prereqs: [token, next-token-prediction]
+maturity: draft
+date: 2026-12-02
+video: ""
+resources:
+  - widgets/sampler.js
+  - widgets/sampler.css
+---
+
+::: {.callout-tip .definition title="Definition"}
+Sampling is the rule that turns a model's next-token probabilities into one
+chosen token by drawing at random, in proportion to each token's probability.
+Three settings change what gets drawn from: temperature divides every logit by a
+number T, which widens or narrows the gaps between tokens without changing their
+order; top-k keeps a fixed number of the highest-ranked tokens; and top-p keeps
+the smallest set of highest-ranked tokens whose probabilities add up to at least
+p. None of them changes the model or which token it ranks first.
+:::
+
+Temperature reshapes the distribution, and top-k and top-p trim it, before the
+draw.
+
+![](images/sampling-four-ways.svg){fig-alt="First-token probabilities from SmolLM2-360M-Instruct for 'Name the capital city of Australia', at four settings. T = 0.5: Can 49.6%, S 38.6%, The 5.2%, tail 0%. T = 1: Can 27.6%, S 24.4%, The 9.0%, tokens outside the top 40 7.1%. T = 1.5: Can 11.3%, S 10.4%, The 5.3%, tokens outside the top 40 38.8%. T = 1 with top-p 0.9: the top 24 tokens are kept and rescaled, so The rises to 10.0%, and ranks 25 and below are cut. The ranking never changes."}
+
+## More context
+
+### Where does sampling happen?
+
+In [Next-token prediction](next-token-prediction.qmd) we split the work in two:
+the model produces a probability for every token in its vocabulary, and a rule
+outside the model chooses one. That entry used greedy decoding, which always
+takes the top token. Sampling is the other rule: draw at random, so a token with
+30% probability wins about 30% of the time.
+
+Temperature, top-k, and top-p all act on that choosing step. Same weights, same
+context, same raw scores (logits). They only change what you draw from. Here's
+the order my script, `sampling.py`, applies them in, which is also the order many
+samplers use:
+
+1. **Scale.** Divide every logit by T.
+2. **Convert.** Softmax turns the scaled logits into probabilities.
+3. **Trim.** Keep the top-k or top-p set and drop the rest.
+4. **Rescale.** Scale what's left back up to 100%.
+5. **Draw.** Pick one token at random, in proportion to its probability.
+
+That's one pass of the loop. It runs again for every token in the reply, so
+whatever these settings do, they do at every step.
+
+::: {.callout-note title="The order isn't universal"}
+llama.cpp's server, for example, applies top-k and top-p first and temperature
+last by default
+([llama.cpp server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md),
+read 2026-12-02). The order changes one thing in this entry. When temperature
+runs first, it changes how many tokens top-p keeps (you'll see this below). When
+temperature runs last, top-p's set is fixed by the model's own distribution, and
+temperature only reshapes the tokens inside it. Either way, what's kept is always
+a top-ranked group, because temperature never reorders tokens.
+:::
+
+### What does temperature do to the logits?
+
+Softmax only cares about the *differences* between logits. Divide every logit by
+T and you multiply every difference by 1/T. That's the whole mechanism.
+
+Here's a real pair. On the prompt "Name the capital city of Australia. Reply
+with the city name only.", SmolLM2-360M-Instruct gives its first output token
+`Can` a logit of 18.0 and `The` a logit of 16.875. The gap is 1.125, so `Can` is
+e^1.125^ ≈ 3.1 times as likely as `The` at T = 1. At T = 0.5 the gap doubles and
+the ratio jumps to about 9.5. At T = 1.5 the gap shrinks and the ratio drops to
+about 2.1. The order never changes. Only the spacing does.
+
+Here's the whole first-token distribution. The text after each arrow says where
+greedy decoding goes if the reply starts with that token.
+
+| First token (rank) | T = 0.5 | T = 1 | T = 1.5 | T = 1, top-p 0.9 |
+|---|---:|---:|---:|---:|
+| `Can` (1) → *Can you please provide the city name?* | 49.6% | 27.6% | 11.3% | 30.7% |
+| `S` (2) → *Sydney* | 38.6% | 24.4% | 10.4% | 27.1% |
+| `The` (3) → *The capital city of Australia is Canberra.* | 5.2% | 9.0% | 5.3% | 10.0% |
+| `B` (4) → *Brisbane* | 2.5% | 6.2% | 4.1% | 6.8% |
+| `C` (5) → *Cities of Australia* | 1.5% | 4.8% | 3.5% | 5.3% |
+| `To` (6) → *Tokyo* | 1.2% | 4.2% | 3.2% | 4.7% |
+| Ranks 7–24 | 1.4% | 13.9% | 17.3% | 15.4% |
+| Ranks 25–40 | 0.0% | 2.8% | 6.1% | cut |
+| The other ~49,100 tokens | 0.0% | 7.1% | 38.8% | cut |
+
+: SmolLM2-360M-Instruct, first-token probabilities. Top-p 0.9 at T = 1 keeps ranks 1–24 and cuts everything below. Columns may not add to exactly 100% because of rounding.
+
+Read the T = 1 column as the model's own distribution. Move left and the top two
+tokens take almost everything. Move right and probability spreads down the
+ranking: the tokens outside the top 40 go from 7% to almost 39%.
+
+As T gets smaller, probability piles onto the top token, so the draw behaves more
+and more like greedy decoding. Greedy is a separate rule, though, not a setting
+of sampling. Sampling only reaches it in the limit, and at T = 0 itself the
+division is undefined. My script stops sampling there and switches to greedy.
+Other libraries handle T = 0 their own way, so check the one you use.
+
+### Top-k and top-p: two ways to trim
+
+Temperature reshapes the distribution but keeps every token in play. Top-k and
+top-p remove tokens outright. What's the difference between them?
+
+- **Top-k keeps a fixed number of tokens.** With k = 50 (Hugging Face's
+  default), you always draw from the top 50, whether the model is confident or
+  not.
+- **Top-p keeps a fixed share of probability.** It adds tokens from the top down
+  until their total reaches at least p, then stops. The "at least" matters. At
+  T = 0.5 with p = 0.9, the top two tokens hold 88.2%, which isn't enough, so a
+  third goes in and the kept set reaches 93.4%.
+
+Because top-p fixes probability rather than a count, the number of tokens it
+keeps moves with the distribution. On this prompt, p = 0.9 keeps 3 tokens at
+T = 0.5 and 24 at T = 1. Across prompts, my lesson run showed top-p 0.5 at T = 1
+keeping 2 tokens on this Australia prompt but 16 on a flatter prompt (naming a
+churn dashboard), where no token is a clear favorite. Top-k would keep the same
+number in every case.
+
+That gives us a definition of "the tail" that works for any prompt: **the tail is
+every token outside the nucleus, the smallest top-ranked set whose combined
+probability reaches p.** So the tail isn't a fixed set of tokens. It depends on
+p, and (when temperature runs first) on T. In the table, top-p 0.9 at T = 1 cut
+ranks 25 through 40 as well as the unrecorded rest: 9.9% of the probability in
+all.
+
+### Why have top-p if temperature already controls spread?
+
+Because temperature is one knob doing two jobs. It sets how peaked the top of the
+distribution is *and* how much probability sits in the tail. You can't move one
+without moving the other.
+
+- **The tail adds up.** At T = 1, the tokens top-p 0.9 cuts hold 9.9% between
+  them. Each one is unlikely, but together they'd be drawn about once in ten
+  tries at this step, and the loop draws again at every step.
+- **Turning temperature down shrinks the tail and reshapes the head.** At
+  T = 0.5 the tail is gone, but `Can` (the path to a question, not an answer)
+  jumps to 50%, and `The` (the only top path that ends in Canberra) falls from
+  9.0% to 5.2%.
+- **Top-p cuts the tail and leaves the head's shape alone.** At T = 1 with top-p
+  0.9, every kept token is scaled up by the same factor, so `The` goes from 9.0%
+  to 10.0% instead of dropping.
+
+So temperature sets how peaked the distribution is, and top-p or top-k sets how
+far down the ranking you're willing to draw from.
+
+::: {.callout-note title="What trimming can't fix"}
+Top-k and top-p only remove low-ranked tokens. `To` → Tokyo has 4.2% at T = 1,
+inside the nucleus, so top-p 0.9 keeps it. If the model ranks a wrong answer
+highly, no cut removes it, and no temperature does either, because temperature
+keeps the order. That's a model problem, not a sampling problem.
+:::
+
+### Move the dials yourself
+
+Reading a table only gets you so far. The explorer below has the same recorded
+logits. Move temperature and top-p and watch the distribution you'd draw from,
+then draw 20 first tokens from it.
+
+```{=html}
+<link rel="stylesheet" href="widgets/sampler.css">
+<div class="sampler"></div>
+<script src="widgets/sampler.js"></script>
+```
+
+- **Check it against the table first.** At temperature 1 and top-p 1, `Can`
+  should read 27.6% and `The` 9.0%. Set top-p to 0.9 and you can draw from 24
+  tokens, with `The` at 10.0%.
+- **Drag temperature to 0.** Every draw is `Can`, the token that leads to a
+  question. That's the 0-for-20 greedy run in the usage example below.
+- **Switch to the churn dashboard prompt.** No token is a clear favorite, so the
+  same top-p keeps far more tokens. Try top-p 0.5 on both prompts.
+- **Draw a few times at temperature 1.5.** "All others" starts showing up, and
+  that's where the junk replies come from.
+
+Can you set these on a hosted model? Increasingly, no. As of 2026-12-02, Claude
+on API version 2026-10-21 rejects all three with an error, and Gemini 3.6 Flash
+and 3.5 Flash-Lite accept all three but ignore them. The provider details, and
+what to do instead, are on the *Why outputs vary* topic page.
+
+## Usage example
+
+### The sampler in code
+
+Let's look at the code. In the [Next-token prediction](next-token-prediction.qmd)
+entry, the choosing step was one line that took the top token. Here it's this
+function from
+[`sampling.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/sampling.py),
+which turns the model's logits into the distribution the loop actually draws
+from:
+
+```python
+def next_distribution(logits, temperature, top_p):
+    """Logits -> the distribution we actually draw from."""
+    if temperature == 0:                         # greedy: all mass on the argmax
+        probs = torch.zeros_like(logits)
+        probs[logits.argmax()] = 1.0
+        return probs
+    probs = torch.softmax(logits / temperature, dim=-1)
+    if top_p < 1.0:
+        sorted_p, order = probs.sort(descending=True)
+        cum = sorted_p.cumsum(-1)
+        keep = (cum - sorted_p) < top_p          # smallest top set reaching top_p
+        mask = torch.zeros_like(probs, dtype=torch.bool)
+        mask[order[keep]] = True
+        probs = torch.where(mask, probs, torch.zeros_like(probs))
+        probs = probs / probs.sum()
+    return probs
+```
+
+There are only four pieces you need to understand:
+
+- `if temperature == 0` is the greedy branch. It doesn't divide by zero. It puts
+  all the probability on the top token and skips sampling entirely.
+- `logits / temperature` is the whole of temperature. Everything after it works
+  on the reshaped probabilities.
+- `keep = (cum - sorted_p) < top_p` is the "at least p" rule. A token stays if
+  the tokens ranked above it hold less than p, so the token that carries the
+  total past p is kept too.
+- `probs / probs.sum()` rescales what's left back to 100%. The loop then draws
+  one token from it with `torch.multinomial`.
+
+To record the first-token logits that the table above is built from, run:
+
+```text
+$ python sampling.py "Name the capital city of Australia. Reply with the city name only." --dump out.json
+```
+
+It saves the top 40 logits, plus the exact probability held by all the other
+tokens at each temperature. That's why the table can show the ~49,100 tokens
+outside the top 40 as one row.
+
+### Run it 20 times per setting
+
+The table shows what you'd draw from. So what do you actually get? Same prompt,
+20 samples per setting, each with its own seed, graded for "canberra" anywhere
+in the reply.
+
+```text
+$ python sampling.py "Name the capital city of Australia. Reply with the city name only." --expect canberra
+Prompt: 'Name the capital city of Australia. Reply with the city name only.'
+Model: HuggingFaceTB/SmolLM2-360M-Instruct, 20 samples per setting, seeds 0..19
+
+=== T=0 (greedy) ===
+  distinct: 1/20   most common: 100%   mean tokens: 8.0   correct: 0/20
+   20x  'Can you please provide the city name?'
+
+=== T=0.5 ===
+  distinct: 10/20   most common: 30%   mean tokens: 5.3   correct: 5/20
+    6x  'Sydney'
+    3x  'The capital city of Australia is Canberra.'
+    3x  'Can you please provide the city name?'
+
+=== T=1 ===
+  distinct: 17/20   most common: 15%   mean tokens: 8.3   correct: 5/20
+    3x  'The capital city of Australia is Canberra.'
+    2x  'Sydney'
+    1x  'Tokyo'
+
+=== T=1.5 ===
+  distinct: 19/20   most common: 10%   mean tokens: 15.2   correct: 6/20
+    2x  'The capital city of Australia is Canberra.'
+    1x  'The capital city of Australia is Canberra. Although absent unlessPrefi'
+    1x  'Tokyo'
+
+=== T=1, top_p=0.9 ===
+  distinct: 14/20   most common: 20%   mean tokens: 6.4   correct: 7/20
+    4x  'The capital city of Australia is Canberra.'
+    3x  'Sydney'
+    2x  'Canberra'
+```
+
+Notice anything? Greedy was the most consistent setting and the least accurate
+one: the same reply 20 times, wrong every time. `Can` was the top first token,
+but it led to a question, not to Canberra. Lowering temperature can only push the
+model harder toward what it already ranks first. If that's wrong, lower
+temperature gets you the wrong answer more consistently.
+
+- **No setting got above 35% correct.** Temperature and top-p move probability
+  among tokens the model already ranks. They can't add knowledge the model
+  doesn't have.
+- **Higher temperature pulled in the tail.** Distinct replies climbed from 1 to
+  19, and mean length nearly doubled from T = 1 to T = 1.5, because tail tokens
+  kept the reply going after it should have stopped.
+- **Top-p 0.9 tightened things without collapsing them.** Compared with plain
+  T = 1: 14 distinct instead of 17, shorter replies (6.4 tokens instead of 8.3),
+  and 7 correct instead of 5. Don't read too much into that last number. With 20
+  samples the standard error is about 10 points, so 5 versus 7 is within noise.
+- **Seeds make it repeatable.** Each sample uses a fixed seed, so rerunning on
+  the same machine gives the same table. Hold onto that for lesson 8.
+
+### And on a hosted model?
+
+That was a small local model where you control every step. What happens when you
+try the same settings on Claude? Here's what
+[`sampling_api.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/sampling_api.py)
+gave me with its default prompt, which asks for a name for a churn dashboard (a
+question with many good answers).
+
+```text
+$ python sampling_api.py
+Prompt: 'Suggest a name for a new internal dashboard that tracks customer churn. Reply with the name only.'
+
+Step 1: send temperature=0 to Haiku 5.5 (expect a 400; not billed)
+  400 error: Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'temperature: Extra inputs are not permitted'}, ...}
+
+Step 2: Haiku 5.5, no sampling parameters (default temperature 1.0)
+=== Haiku 5.5, default ===
+  distinct: 4/10   most common: 70%   mean output tokens: 9   cost: $0.0001
+    7x  'ChurnPulse'
+    1x  'ChurnRadar'
+    1x  'ChurnWatch'
+
+Step 3: Sonnet 4.6 on API version 2023-06-01, temperature set
+=== Sonnet 4.6, T=0 ===
+  distinct: 1/10   most common: 100%   mean output tokens: 8   cost: $0.0020
+   10x  '**ChurnWatch**'
+
+=== Sonnet 4.6, T=0.5 ===
+  distinct: 1/10   most common: 100%   mean output tokens: 8   cost: $0.0020
+   10x  '**ChurnWatch**'
+
+=== Sonnet 4.6, T=1 ===
+  distinct: 1/10   most common: 100%   mean output tokens: 8   cost: $0.0020
+   10x  '**ChurnWatch**'
+```
+
+- **Haiku 5.5 won't take the setting at all.** The error says the field doesn't
+  exist in the request schema. It's not a bad value; the parameter is gone.
+  Nothing was billed.
+- **At its default, Haiku 5.5 was fairly consistent.** 4 distinct names out of
+  10, and 7 of them the same.
+- **On Sonnet 4.6, temperature changed nothing I could see.** T = 0, 0.5, and 1
+  all gave `**ChurnWatch**` ten times out of ten. Same reply, same tokens, same
+  cost.
+
+That last result is the one to remember. A frontier model can put so much
+probability on its top answer that T = 1 looks exactly like T = 0. So identical
+output across runs doesn't tell you what the temperature was, and setting T = 0
+wasn't what made this output stable. Ten samples on one prompt is a small test,
+though. It shows that temperature *can* have no visible effect, not that it
+never does.
+
+::: {.callout-tip title="Try it yourself"}
+Run both experiments in your browser:
+[open the notebook in Colab](https://colab.research.google.com/github/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/sampling.ipynb).
+Part A runs SmolLM2 on a free Colab CPU. It rebuilds the first-token table above
+for any prompt and settings, then samples the prompt many times and measures the
+spread, the same as
+[`sampling.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/sampling.py).
+Part B is the same as
+[`sampling_api.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/sampling_api.py):
+it sends a temperature to a current Claude model, runs one at its default, and
+sweeps temperature on Sonnet 4.6.
+
+**Part B needs your own Anthropic API key.** The notebook asks for it in a hidden
+prompt or reads it from Colab Secrets, so it's never saved in the notebook. The
+calls are billed to your account: **the default run (40 calls) costs about
+\$0.02.** Part A is free and needs no key.
+:::
+
+## What to avoid
+
+- *"Lower temperature is more accurate."* **Counterexample in my data.** Lower
+  temperature is more *consistent*: at every step it pushes the draw toward the
+  top-ranked token, which is greedy's path. That helps only when greedy's path is
+  right. On the Australia prompt it wasn't, and greedy gave the same wrong reply
+  20 times out of 20. The top first token, `Can`, led to a question instead of
+  Canberra.
+- *"Higher temperature makes the model more creative."* It makes the output more
+  *varied* by drawing more often from lower-ranked tokens. It doesn't add
+  anything the model hadn't already scored. On the Australia prompt, the extra
+  variety included wrong answers the model already ranked (Tokyo) and tail junk
+  ("Although absent unlessPrefi").
+- *"Top-p 0.9 keeps the top 90% of tokens."* It keeps the smallest top-ranked set
+  holding at least 90% of the probability. On this prompt that was 24 tokens out
+  of about 49,000.
+- *"Same output every time means temperature is 0."* **Counterexample in my
+  data.** Sonnet 4.6 gave the same reply ten times at T = 1. A model that's
+  confident enough looks deterministic at any temperature.
+- *"Temperature 0 is deterministic."* **Open until lesson 8.** Greedy gave one
+  reply 20 times out of 20 on my machine, and Sonnet 4.6 at T = 0 gave one reply
+  10 out of 10. Locally that's expected, since T = 0 means greedy rather than
+  sampling in my script. On a hosted model it fits the claim but doesn't prove
+  it, and hosted inference can vary for reasons outside sampling. I'll settle
+  this one after lesson 8.
+
+## Related terms
+
+- **[Next-token prediction](next-token-prediction.qmd).** Where the
+  probabilities come from, and where greedy decoding is defined.
+- **[Token](token.qmd).** The unit sampling chooses between.
+- **[Model tier](model-tier.qmd).** What to change when the model's top-ranked
+  answer is wrong, since sampling can't fix that.
+- **Why outputs vary.** The topic page that covers what each provider allows,
+  what to do instead, and non-determinism beyond sampling.
+- **Logit.** The raw score the model gives a token, the number temperature
+  divides.
+- **Softmax.** The function that turns logits into probabilities that add up to
+  100%.
+- **Greedy decoding.** The other choosing rule, which always takes the top token.
+  Sampling approaches it as temperature goes to 0.
+- **Nucleus.** The set of tokens top-p keeps.
+- **Min-p.** Another cut, which keeps tokens above a share of the top token's
+  probability.
+- **Non-determinism.** Why the same request can give different output even
+  without sampling (lesson 8).
+
+## Sources
+
+- First-token probabilities: computed from the top-40 logits and remaining
+  probability that
+  [`sampling.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/sampling.py)
+  `--dump` recorded for HuggingFaceTB/SmolLM2-360M-Instruct (49,152-token
+  vocabulary) on 2026-11-29, with the prompt through the chat template. The
+  script applies temperature, then top-p, using
+  `keep = (cum - sorted_p) < top_p`, the "at least p" rule.
+- Local run: `sampling.py` on SmolLM2-360M-Instruct, Australia prompt through
+  the chat template, 20 samples per setting, seeds 0–19, max 24 tokens,
+  recorded 2026-12-02. The output above was transcribed from the terminal.
+- Hosted run:
+  [`sampling_api.py`](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/experiments/sampling_api.py)
+  with its default prompt, recorded 2026-12-02. Step 1 sent `temperature=0` to
+  `claude-haiku-5-5` on API version 2026-10-21. Step 2 ran 10 calls to
+  `claude-haiku-5-5` with no sampling parameters. Step 3 ran 10 calls each to
+  `claude-sonnet-4-6` on API version 2023-06-01 at T = 0, 0.5, and 1, with
+  `max_tokens` of 1,024. The request ID is trimmed from the step 1 error.
+- Top-p 0.5 token counts across prompts: lesson 7,
+  [Sampling: temperature and top-p](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/lessons/0007-sampling-temperature-and-top-p.html),
+  2026-11-29.
+- [Hugging Face Transformers, "Generation"](https://huggingface.co/docs/transformers/main_classes/text_generation):
+  default top-k of 50, read 2026-11-29.
+- [Hugging Face, "How to generate text"](https://huggingface.co/blog/how-to-generate):
+  sampling, temperature, top-k, and top-p, read 2026-11-29.
+- [llama.cpp, server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md):
+  default sampler order, with temperature last, read 2026-12-02.
+- [Claude Platform Docs, "Migrating to API version 2026-10-21"](https://platform.claude.com/docs/en/api/migration-2026-10-21):
+  sampling parameters rejected, read 2026-11-29.
+- [Google, "What's new in Gemini 3.6 Flash"](https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.6):
+  temperature, top_p, and top_k deprecated and ignored, read 2026-12-02.

@@ -118,7 +118,8 @@ step. That rule is called greedy decoding, and it's the simplest way to choose.
 It's not how LLMs usually run in practice. Most of the time they apply sampling,
 which means the next token is drawn at random in proportion to the probabilities,
 so the top token doesn't always win. That's one reason the same prompt can give
-you different replies. We'll cover sampling in a later write-up. For now, keep
+you different replies. The [Sampling](sampling.qmd) entry covers how that draw
+works, and the settings that shape it. For now, keep
 the two jobs separate: the model produces the probabilities, and a rule outside
 the model does the choosing.
 :::
