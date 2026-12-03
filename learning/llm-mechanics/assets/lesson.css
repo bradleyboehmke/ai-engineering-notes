@@ -196,3 +196,29 @@ footer.lesson-foot nav { display: flex; justify-content: space-between; gap: 1re
 .tiers tr.tiers-best { background: var(--ok-bg); }
 .tiers .budget-field input { width: 9rem; text-align: left; }
 .tiers-foot { font-size: 0.85rem; color: var(--muted); margin: 0.6rem 0 0; }
+
+/* Temperature / top-p explorer (assets/sampler.js); reuses .dist-* bars */
+.sampler { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.1rem; margin: 1.4rem 0; }
+.sampler-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+.sampler-tab {
+  font: inherit; font-size: 0.85rem; color: var(--fg); background: transparent;
+  border: 1px solid var(--rule); border-radius: 5px; padding: 0.25rem 0.7rem; cursor: pointer;
+}
+.sampler-tab.on { border-color: var(--accent); color: var(--accent); }
+.sampler-prompt { font-size: 0.85rem; color: var(--muted); margin: 0 0 0.7rem; }
+.sampler-controls { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; margin-bottom: 0.8rem; }
+.sampler-field { display: flex; flex-direction: column; font-size: 0.82rem; color: var(--muted); min-width: 12rem; flex: 1; }
+.sampler-field input { accent-color: var(--accent); width: 100%; }
+.sampler-val { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sampler .dist-row { grid-template-columns: 4.5rem 1fr 3.2rem; }
+.sampler .dist-gloss { grid-column: 1 / -1; font-size: 0.75rem; color: var(--muted); margin: -0.2rem 0 0.15rem; font-family: "SF Mono", Menlo, monospace; }
+.sampler .dist-row:has(.dist-gloss) { grid-template-areas: "tok track p" "gloss gloss gloss"; }
+.sampler .dist-row .dist-tok { grid-area: tok; }
+.sampler .dist-row .dist-track { grid-area: track; }
+.sampler .dist-row .dist-p { grid-area: p; }
+.sampler .dist-row .dist-gloss { grid-area: gloss; }
+.sampler .dist-row.cut .dist-tok, .sampler .dist-row.cut .dist-p { color: var(--muted); text-decoration: line-through; opacity: 0.6; }
+.sampler .dist-row.cut .dist-bar { background: transparent; }
+.sampler .dist-row.other .dist-tok { font-style: italic; }
+.sampler-stats { font-size: 0.88rem; margin: 0.6rem 0 0.3rem; }
+.sampler-drawn { min-height: 1.4rem; }

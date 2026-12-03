@@ -53,6 +53,17 @@ Prices and limits change often. Every number used in a lesson cites the page and
   "Start with GPT-6.2 Sol at medium reasoning effort"; task-to-model-and-effort list; "keep the lightest setting that meets your quality bar" (read 2026-11-27). Use for: lesson 6, the provider-neutral contrast.
 - Note (2026-11-27): Anthropic's own pages give three different defaults (overview: Opus 5.5; choosing page: Haiku or Opus by strategy; pricing page: Sonnet for most production). Lesson 6 uses this as the "priors disagree" point.
 
+### Sampling (lesson 7)
+
+- [Paper: "The Curious Case of Neural Text Degeneration" (Holtzman et al., ICLR 2020)](https://arxiv.org/abs/1904.09751)
+  Introduces nucleus (top-p) sampling: truncate "the unreliable tail"; §3.3 "lowering the temperature improves generation quality, it comes at the cost of decreasing diversity" (read 2026-11-29). Use for: why top-p exists.
+- [Docs: "Generation" (Hugging Face Transformers, v5.24.1)](https://huggingface.co/docs/transformers/main_classes/text_generation)
+  GenerationConfig defaults (temperature 1.0, top_k 50, top_p 1.0 unless the model's `generation_config.json` overrides); `do_sample`. Use for: local sampling defaults.
+- [Anthropic: Thinking, sampling parameters section](https://platform.claude.com/docs/en/build-with-claude/thinking) · [Migrating to API version 2026-10-21](https://platform.claude.com/docs/en/api/migration-2026-10-21) · [Haiku 5.5 migration guide](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide)
+  `temperature` / `top_p` / `top_k` return 400 on every model on 2026-10-21; on 2023-06-01 the Claude 5 family and Opus 4.7+ reject non-default values and reject temperature + top_p together; defaults T 1.0, top_p 0.99; older models restricted only with thinking on; "use prompting ... instead"; no reason given (read 2026-11-29). Use for: lesson 7's provider table.
+- [OpenAI: Create a model response (Responses API reference)](https://developers.openai.com/api/reference/resources/responses/methods/create)
+  temperature 0–2 default 1, top_p 0–1 default 1, "altering this or top_p but not both" (read 2026-11-29). The reasoning guide and GPT-6 model pages don't say whether those models accept them: a gap.
+
 ### Variance and reliability (area 2, 5)
 
 - [Article: "Defeating Nondeterminism in LLM Inference" (Thinking Machines, 2025)](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)
@@ -114,6 +125,8 @@ Podcast notes below come from show notes and summaries; marked _not yet listened
   Provider forums where pricing, caching, and rate-limit behaviour get discussed by people hitting them in production. Use for: "is this caching behaviour expected?" questions.
 
 ## Gaps
+
+- **OpenAI sampling parameters on GPT-6 models**: docs silent (checked 2026-11-29). Needs one test request.
 
 - **Provider-neutral latency numbers** (time to first token, tokens/sec by model tier): no primary source yet; independent benchmarks (e.g. Artificial Analysis) need vetting before use.
 - **OpenAI pricing and Batch API pages**: not yet read; needed for side-by-side numbers.
