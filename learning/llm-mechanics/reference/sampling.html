@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference · Sampling</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">LLM mechanics · Reference</div>
+  <h1>Sampling</h1>
+  <p>From <a href="../lessons/0007-sampling-temperature-and-top-p.html">Lesson 7</a>. What fills <code>next = choose(probs)</code> in <a href="generation-loop.html">the generation loop</a>, and where you can still choose it.</p>
+</header>
+
+<h2>The algorithm (one step)</h2>
+<pre><code>z      = model(tokens)[-1]                  # logits
+if T == 0: return argmax(z)                 # greedy
+p      = softmax(z / T)                     # temperature
+keep   = smallest top set with Σ p ≥ top_p  # nucleus (top-p)
+p      = p[keep] / Σ p[keep]                # renormalise
+return sample(p)</code></pre>
+
+<h2>The dials</h2>
+<div class="table-wrap"><table>
+  <tbody>
+    <tr><th>Greedy</th><td>Always the argmax. Repeatable, and commits to each token without seeing where it leads.</td></tr>
+    <tr><th>Temperature T</th><td>Multiplies every logit gap by 1/T. A gap of 1 is a ratio of 2.7 at T = 1, 7.4 at T = 0.5, and 1.6 at T = 2. It never changes the ranking. T → 0 is greedy.<a class="cite" href="https://huggingface.co/blog/how-to-generate">HF</a></td></tr>
+    <tr><th>Top-p (nucleus)</th><td>Keeps the smallest set of top tokens holding mass ≥ p. It adapts: a few tokens when the model is confident, many when it isn't. It cuts the "unreliable tail".<a class="cite" href="https://arxiv.org/abs/1904.09751">Holtzman</a></td></tr>
+    <tr><th>Top-k</th><td>Keeps a fixed K tokens: too many when the distribution is sharp, too few when it's flat.<a class="cite" href="https://huggingface.co/blog/how-to-generate">HF</a></td></tr>
+    <tr><th>Trade-off</th><td>"lowering the temperature improves generation quality, it comes at the cost of decreasing diversity"<a class="cite" href="https://arxiv.org/abs/1904.09751">Holtzman</a></td></tr>
+    <tr><th>HF defaults</th><td>T 1.0, top-k 50, top-p 1.0, unless the model's <code>generation_config.json</code> sets them. <code>do_sample=False</code> means greedy.<a class="cite" href="https://huggingface.co/docs/transformers/main_classes/text_generation">HF</a></td></tr>
+  </tbody>
+</table></div>
+
+<h2>Where you can set them (read 2026-11-29; re-check)</h2>
+<div class="table-wrap"><table>
+  <tbody>
+    <tr><th>Anthropic, API 2026-10-21</th><td><code>temperature</code>, <code>top_p</code>, <code>top_k</code> at any value → 400, every model. Current SDKs send this version, and Python SDK 2.10.0 has no <code>temperature</code> argument.<a class="cite" href="https://platform.claude.com/docs/en/api/migration-2026-10-21">Anthropic</a></td></tr>
+    <tr><th>Anthropic, 2023-06-01: Claude 5 family, Opus 4.7+</th><td>Non-default → 400. Sending <code>temperature</code> and <code>top_p</code> together → 400, even at defaults. Defaults: T 1.0, top_p 0.99.<a class="cite" href="https://platform.claude.com/docs/en/build-with-claude/thinking">Anthropic</a></td></tr>
+    <tr><th>Anthropic, 2023-06-01: older (Sonnet 4.6, Opus 4.6, Haiku 4.5)</th><td>Accepted. With thinking on, no <code>temperature</code> or <code>top_k</code>, and <code>top_p</code> must be 0.95–1. Sonnet 4.6 retires ≥ 2027-02-17.<a class="cite" href="https://platform.claude.com/docs/en/about-claude/model-deprecations">Anthropic</a></td></tr>
+    <tr><th>Anthropic's replacement</th><td>"use prompting to guide the model's behavior instead"<a class="cite" href="https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide">Anthropic</a></td></tr>
+    <tr><th>OpenAI, Responses API</th><td><code>temperature</code> 0–2 (default 1), <code>top_p</code> 0–1 (default 1); "altering this or top_p but not both". The docs don't say whether GPT-6 reasoning models accept them.<a class="cite" href="https://developers.openai.com/api/reference/resources/responses/methods/create">OpenAI</a> Record a test result here: ______</td></tr>
+  </tbody>
+</table></div>
+
+<h2>Measured (SmolLM2-360M-Instruct, 20 samples, 2026-11-29)</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Setting</th><th class="num">Distinct</th><th class="num">Correct</th><th>Note</th></tr></thead>
+  <tbody>
+    <tr><td>T = 0</td><td class="num">1</td><td class="num">0</td><td>"Can you please provide the city name?" ×20</td></tr>
+    <tr><td>T = 0.5</td><td class="num">10</td><td class="num">5</td><td></td></tr>
+    <tr><td>T = 1.0</td><td class="num">17</td><td class="num">5</td><td></td></tr>
+    <tr><td>T = 1.5</td><td class="num">19</td><td class="num">6</td><td>garbled tails</td></tr>
+    <tr><td>T = 1, top-p 0.5</td><td class="num">6</td><td class="num">0</td><td>cut "The", the only greedy path to Canberra</td></tr>
+  </tbody>
+  <caption>"Name the capital city of Australia. Reply with the city name only." Rerun: <code>experiments/sampling.py "…" --expect canberra --settings "0;0.5;1.0;1.5;1.0,0.5"</code>.</caption>
+</table></div>
+
+<h2>Consequences for builders</h2>
+<div class="table-wrap"><table>
+  <tbody>
+    <tr><th>Consistency ≠ correctness</th><td>Low temperature reduces variance. If the mode is wrong, it converges on the wrong answer.</td></tr>
+    <tr><th>No new capability</th><td>Sampling only reallocates mass among what the model already ranks. To change the ranking, change the context, tier, or effort.</td></tr>
+    <tr><th>Truncation is per step</th><td>Top-p can cut the right path at any step, and a sequence of plausible tokens can still be wrong ("Canonberra").</td></tr>
+    <tr><th>Evals</th><td>"T = 0, so run once" fails: current Claude rejects the setting, and T = 0 isn't reproducible on hosted inference anyway (<a href="../lessons/0007-sampling-temperature-and-top-p.html#next">lesson 8</a>). Sample n times and measure the spread.</td></tr>
+    <tr><th>Migration risk</th><td>Pinning an old API version to keep <code>temperature</code> ties the route to a model with a retirement date.</td></tr>
+  </tbody>
+</table></div>
+</main>
+</body>
+</html>

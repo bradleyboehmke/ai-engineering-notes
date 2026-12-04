@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 7 · Sampling: temperature and top-p</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+
+<header class="lesson-head">
+  <div class="kicker">LLM mechanics · Lesson 7 of 16 · Block C: Why outputs vary · ~30 min</div>
+  <h1>Sampling: temperature and top-p</h1>
+  <p class="win"><strong>Win:</strong> by the end you can predict what temperature and top-p do to a real next-token distribution, explain why low temperature buys consistency and not correctness, and say where you can still set these dials on a hosted model (on current Claude models you can't).</p>
+</header>
+
+<p><a href="0002-the-generation-loop.html">Lesson 2</a>'s loop had one line left blank: <code>next = choose(probs)</code>. There you used greedy decoding, which always takes the argmax. This lesson fills in the other choices. It also covers something that has changed: on current Claude models you can't set these parameters at all, so the old habit of "set temperature to 0 for reliability" now has nowhere to go.</p>
+
+<h2>1. Temperature rescales the logit gaps</h2>
+
+<p>Temperature divides the logits before the softmax:</p>
+<pre><code>p_i = exp(z_i / T) / Σ_j exp(z_j / T)</code></pre>
+<p>Only the <em>differences</em> between logits matter, and dividing by T multiplies every difference by 1/T. Two tokens whose logits differ by 1 have a probability ratio of e¹ ≈ 2.7 at T = 1. At T = 0.5 the gap doubles to 2, so the ratio becomes e² ≈ 7.4. At T = 2 it shrinks to e^0.5 ≈ 1.6. So T &lt; 1 sharpens the distribution toward the top token, T &gt; 1 flattens it toward uniform, and T = 1 is the model's own distribution. As T → 0, sampling <em>"becomes equal to greedy decoding"</em>.<a class="cite" href="#s1">1</a> Holtzman et al. state the trade-off: <em>"lowering the temperature improves generation quality, it comes at the cost of decreasing diversity."</em><a class="cite" href="#s2">2</a></p>
+
+<div class="aside">
+  <span class="label">ML anchor</span>
+  This is the same temperature you've met in knowledge distillation and Boltzmann exploration, applied at inference. It never changes the <em>ranking</em> of tokens, only how much mass the top of the ranking gets. That is why it can't make a model know something it doesn't. Keep that in mind for section 3.
+</div>
+
+<h2>2. Top-p cuts the tail, and adapts to its shape</h2>
+
+<p>Top-p (nucleus) sampling keeps the <em>"smallest possible set of words whose cumulative probability exceeds the probability p"</em>, renormalises, and samples from that set.<a class="cite" href="#s1">1</a> Holtzman et al. introduced it because temperature reshapes the whole distribution <em>"without sufficiently suppressing the unreliable tail"</em>: the thousands of individually unlikely tokens that together carry real mass.<a class="cite" href="#s2">2</a> Top-k is the older alternative. It keeps a fixed K tokens, which <em>"could endanger the model to produce gibberish for sharp distributions and limit the model's creativity for flat distribution."</em><a class="cite" href="#s1">1</a> Top-p adapts: when the model is confident, a few tokens reach p; when it's unsure, many do. Hugging Face's <code>generate()</code> defaults are T = 1.0, top-k = 50, top-p = 1.0, unless a model's own <code>generation_config.json</code> overrides them.<a class="cite" href="#s3">3</a></p>
+
+<p>Try it on real logits. These are the first output token of SmolLM2-360M-Instruct (the <a href="0004-base-model-vs-assistant.html">lesson 4</a> model) for two prompts: one with a single right answer, one with many good answers. The arrow under each token shows where greedy decoding goes from there.</p>
+
+<div class="box">
+  <span class="label">Predict, then check (5 min)</span>
+  <ol>
+    <li>On the Australia prompt at T = 1, "Can" leads "S" by 28% to 24%. At T = 0.5, does the gap widen or narrow? By how much, roughly?</li>
+    <li>Set top-p to 0.5 at T = 1. How many tokens survive on each prompt? Why do the two counts differ?</li>
+    <li>Only one top-10 token's greedy path ends in "Canberra". Find it. What happens to it at top-p 0.5?</li>
+    <li>Push T to 1.5 on the dashboard prompt and draw 20. What share comes from "all others", and what do you think those tokens are?</li>
+  </ol>
+</div>
+
+<div class="sampler">
+<script type="application/json">
+{"vocab": 49152, "source": "SmolLM2-360M-Instruct, first output token through the chat template, recorded 2026-11-29 with experiments/sampling.py --dump. Arrows: the greedy continuation from that token. Draws use your browser's random numbers.", "distributions": [{"label": "Capital of Australia (one right answer)", "prompt": "Name the capital city of Australia. Reply with the city name only.", "tokens": [["Can", 18.0], ["S", 17.875], ["The", 16.875], ["B", 16.5], ["C", 16.25], ["To", 16.125], ["Mel", 15.938], ["Ad", 15.062], ["Que", 15.0], ["What", 14.875], ["Per", 14.625], ["Par", 14.375], ["W", 14.312], ["Ge", 14.0], ["O", 13.875], ["\"", 13.875], ["L", 13.875], ["Alex", 13.812], ["Bell", 13.625], [" Canberra", 13.562], ["H", 13.438], ["Ab", 13.312], ["[", 13.312], ["D", 13.125], ["An", 13.125], ["Cal", 13.125], ["K", 13.125], ["Victor", 13.062], ["SY", 13.062], ["No", 13.0], ["Bul", 13.0], ["Man", 12.938], ["Bro", 12.875], ["You", 12.875], ["Y", 12.875], ["Port", 12.812], ["V", 12.75], ["My", 12.688], ["Carl", 12.625], ["Cur", 12.625]], "restGrid": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0], "rest": [0.0, 0.0, 0.0, 0.0, 0.0002, 0.0015, 0.0059, 0.0167, 0.0376, 0.0711, 0.1178, 0.1763, 0.2434, 0.3153, 0.3881, 0.4587, 0.5249, 0.5853, 0.6393, 0.6869], "gloss": {"Can": "Can you please provide the city name?", "S": "Sydney", "The": "The capital city of Australia is Canberra.", "B": "Brisbane", "C": "Cities of Australia", "To": "Tokyo", "Mel": "Melbourne", "Ad": "Adelaide", "Que": "Queensland", "What": "What city is the capital of Australia?"}}, {"label": "Name a churn dashboard (many good answers)", "prompt": "Suggest a name for a new internal dashboard that tracks customer churn. Reply with the name only.", "tokens": [["Ch", 12.688], ["\"", 12.062], ["Customer", 11.562], ["D", 11.312], ["G", 10.625], ["A", 10.562], ["K", 10.562], ["C", 10.5], ["The", 10.438], ["S", 10.375], ["Name", 10.375], ["H", 10.312], ["V", 10.188], ["Sh", 10.125], ["T", 10.062], ["We", 9.875], ["L", 9.688], ["M", 9.625], ["Custom", 9.562], ["Trans", 9.562], ["New", 9.562], ["R", 9.562], ["E", 9.5], ["Data", 9.5], ["Call", 9.438], ["B", 9.375], ["N", 9.375], ["-", 9.25], ["Hub", 9.188], ["My", 9.125], ["W", 9.125], ["U", 9.062], ["Suggest", 9.062], ["P", 9.0], ["Tra", 9.0], ["I", 9.0], ["Chat", 8.938], ["customer", 8.938], ["Internal", 8.938], ["J", 8.938]], "restGrid": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0], "rest": [0.0, 0.0, 0.0, 0.0012, 0.009, 0.035, 0.0885, 0.1698, 0.2691, 0.3735, 0.4725, 0.5603, 0.635, 0.6969, 0.7477, 0.789, 0.8227, 0.85, 0.8724, 0.8907], "gloss": {"Ch": "Churn Dashboard", "\"": "\"Churn Dashboard\"", "Customer": "Customer Churn Dashboard", "D": "Dashboard for Customer Churn.", "G": "Glimmer.", "A": "A new internal dashboard for tracking…", "K": "Karma.", "C": "Cronometer.", "The": "The new internal dashboard … should be called", "S": "SalesChurnDashboard"}}]}
+</script>
+</div>
+
+<h2>3. What 100 samples showed: consistency is not correctness</h2>
+
+<p>The same prompt, 20 samples at each of five settings, graded for "Canberra" anywhere in the reply. Run with <code>experiments/sampling.py</code> on 2026-11-29 (seeds 0–19, so a rerun reproduces it).</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Setting</th><th class="num">Distinct of 20</th><th class="num">Correct of 20</th><th>Most common reply</th></tr></thead>
+  <tbody>
+    <tr><td>T = 0 (greedy)</td><td class="num">1</td><td class="num">0</td><td>"Can you please provide the city name?" ×20</td></tr>
+    <tr><td>T = 0.5</td><td class="num">10</td><td class="num">5</td><td>"Sydney" ×6</td></tr>
+    <tr><td>T = 1.0</td><td class="num">17</td><td class="num">5</td><td>"The capital city of Australia is Canberra." ×3</td></tr>
+    <tr><td>T = 1.5</td><td class="num">19</td><td class="num">6</td><td>the same sentence ×2; long garbled tails appear</td></tr>
+    <tr><td>T = 1.0, top-p 0.5</td><td class="num">6</td><td class="num">0</td><td>"Sydney" ×8, "Canonberra" ×6</td></tr>
+  </tbody>
+  <caption>Prompt: "Name the capital city of Australia. Reply with the city name only." SmolLM2-360M-Instruct, max 24 tokens.</caption>
+</table>
+</div>
+
+<p>Three things to take from it.</p>
+<p><strong>Greedy was perfectly consistent and always wrong.</strong> The top first token, "Can", looked like the start of Canberra. Greedy committed to it and then continued "Can you please provide the city name?" (<a href="0002-the-generation-loop.html">lesson 2</a>: once a token is emitted, everything after is conditioned on it). The most likely <em>token</em> at each step is not the most likely <em>answer</em>.</p>
+<p><strong>No setting got above 30%.</strong> Temperature moves mass among tokens the model already ranks; it can't add a capability. With n = 20, the gap between 5 and 6 correct is noise (a binomial standard error of about 10 points), so don't read a trend into it.</p>
+<p><strong>Truncation can remove the right path.</strong> At T = 1, top-p 0.5 keeps only "Can" and "S". It cut "The", whose greedy path is the only top-10 path ending in Canberra. Truncation is also applied at every step, which is how "Can" became "Canonberra" six times. (A stricter grader would also have to decide whether that's wrong. Here it counted as wrong.)</p>
+
+<div class="aside">
+  <span class="label">ML anchor</span>
+  Read temperature as a variance dial, not a bias dial. Lowering it reduces run-to-run variance. If the model's mode is wrong, lowering it converges on the wrong answer, as greedy did here. So a reply that is identical across reruns tells you about variance only. It says nothing about accuracy. This is a small model with a messy tail. Whether a frontier model's tail is as noisy at T = 1 is something to measure, and part B of the experiment does.
+</div>
+
+<h2>4. Where you can still turn these dials</h2>
+
+<p>On your own models you choose the decoding. On a hosted model it is increasingly part of the product. Here is the state on 2026-11-29:</p>
+
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>Anthropic, API version 2026-10-21</th><td>Sending <code>temperature</code>, <code>top_p</code>, or <code>top_k</code> <em>"at any value returns a 400 error on every model."</em> Current SDKs send this version, and the Python SDK (2.10.0) no longer has a <code>temperature</code> argument.<a class="cite" href="#s4">4</a><a class="cite" href="#s5">5</a></td></tr>
+    <tr><th>Anthropic, 2023-06-01, Claude 5 family and Opus 4.7+</th><td>Non-default values <em>"return a 400 error on every request"</em>, and sending both <code>temperature</code> and <code>top_p</code> fails even at their defaults. The defaults are <code>temperature</code> 1.0 and <code>top_p</code> 0.99, so the default already trims a sliver of the tail.<a class="cite" href="#s4">4</a></td></tr>
+    <tr><th>Anthropic, 2023-06-01, older models (e.g. Sonnet 4.6)</th><td>Still accepted. With thinking on, <code>temperature</code> and <code>top_k</code> are incompatible, and <code>top_p</code> must be between 0.95 and 1.<a class="cite" href="#s4">4</a> Sonnet 4.6 retires no sooner than 2027-02-17.<a class="cite" href="#s7">7</a></td></tr>
+    <tr><th>Anthropic's advice</th><td><em>"omit <code>temperature</code>, <code>top_p</code>, and <code>top_k</code> and use prompting to guide the model's behavior instead."</em> The migration page adds: <em>"No other setting replaces it."</em><a class="cite" href="#s5">5</a><a class="cite" href="#s6">6</a></td></tr>
+    <tr><th>OpenAI, Responses API</th><td>Documents <code>temperature</code> 0–2 (default 1) and <code>top_p</code> 0–1 (default 1): <em>"We generally recommend altering this or <code>top_p</code> but not both."</em><a class="cite" href="#s8">8</a> The reasoning guide and the GPT-6 model pages don't say whether those models accept either one.<a class="cite" href="#s9">9</a> Treat that as unknown until a request tells you.</td></tr>
+  </tbody>
+  <caption>Read 2026-11-29. This changed within the last two months on the Anthropic side. Check again before relying on it.</caption>
+</table>
+</div>
+
+<div class="aside">
+  <span class="label">Where ML intuition misleads</span>
+  "Set temperature to 0 so the eval is reproducible" fails twice on current models. First, you can't set it: the request is rejected. Second, where you <em>can</em> set it, temperature 0 still isn't reproducible on hosted inference, for reasons that have nothing to do with sampling. That is <a href="#next">lesson 8</a>.<a class="cite" href="#s10">10</a> The levers that remain are the prompt (constraints, examples, a fixed output format), effort (<a href="0005-reasoning-models.html">lesson 5</a>), and design: sample several times and measure the spread instead of hoping it's zero. Any request that is pinned to an old API version just to keep <code>temperature</code> is a migration liability with a retirement date.
+</div>
+
+<h2>5. Check yourself</h2>
+
+<div class="quiz">
+  <div class="quiz-q">
+    <p class="stem">Two tokens have logits 2.0 and 1.0. At T = 1 their probability ratio is about 2.7 to 1. What is it at T = 0.5?</p>
+    <button class="opt" data-correct>About 7.4 to 1: wider</button>
+    <button class="opt">About 2.7 to 1: unchanged</button>
+    <button class="opt">About 1.6 to 1: narrower</button>
+    <button class="opt">About 1.0 to 1: even</button>
+    <p class="why">Dividing by 0.5 doubles the logit gap from 1 to 2, and e² ≈ 7.4. The ranking never changes; only the gaps do. At T = 2 the gap halves, giving e^0.5 ≈ 1.6.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">At T = 1, top-p 0.5 keeps 2 tokens on the Australia prompt but 16 on the dashboard prompt. Why?</p>
+    <button class="opt">Its prompt is longer, so the model considers more tokens</button>
+    <button class="opt">Top-p keeps a fixed share of the vocabulary each time</button>
+    <button class="opt" data-correct>Its distribution is flatter, so reaching half takes more tokens</button>
+    <button class="opt">Its tokens are shorter, so more fit inside the cut</button>
+    <p class="why">Top-p fixes the <em>mass</em> kept, not the count. On the dashboard prompt the top token has only 15%, so it takes 16 tokens to reach 50%. That adaptivity is the point of nucleus sampling, and what a fixed top-k lacks.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">A teammate says: "We run evals at temperature 0, so one run per case is reliable." What's the best response?</p>
+    <button class="opt">Agreed, since the single most likely token is usually correct</button>
+    <button class="opt" data-correct>Repeatable output measures consistency; it tells you nothing about correctness</button>
+    <button class="opt">Use T=2 instead, because more variety exposes more model errors</button>
+    <button class="opt">Agreed, as long as the eval set has enough examples</button>
+    <p class="why">Greedy gave the same wrong reply 20 times out of 20. On current Claude models the request would also be rejected, and lesson 8 shows that temperature 0 isn't reproducible on hosted inference anyway.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">With the current Anthropic SDK, you send <code>temperature: 0</code> to Claude Opus 5.5 through <code>extra_body</code>. What happens?</p>
+    <button class="opt">The value is ignored without any warning</button>
+    <button class="opt">The request runs with greedy decoding instead</button>
+    <button class="opt">The value is rounded to the default</button>
+    <button class="opt" data-correct>The request fails with a 400 error</button>
+    <p class="why">On API version 2026-10-21, any sampling parameter returns a 400 on every model. On 2023-06-01, Opus 5.5 still rejects non-default values. Failing loudly is the better design: a silently ignored setting would leave you believing you had controlled something.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">From lesson 2: greedy took "Can", then wrote "Can you please provide the city name?" What does that show about greedy decoding?</p>
+    <button class="opt">It picks a random token whenever two are nearly tied</button>
+    <button class="opt">It reads the whole answer first, then picks tokens backwards</button>
+    <button class="opt" data-correct>It commits to each token before seeing where it leads</button>
+    <button class="opt">It always skips short tokens in favour of whole words</button>
+    <p class="why">Each step is conditioned on every earlier token, and nothing gets revised. "Can" was the best first token by probability, but it was the first token of a question, not of Canberra.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">A model is right 25% of the time at T = 1. What can lowering the temperature do?</p>
+    <button class="opt">Teach the model the correct answer it was missing</button>
+    <button class="opt" data-correct>Concentrate mass on what the model already ranks highest</button>
+    <button class="opt">Guarantee the share of correct answers will go up</button>
+    <button class="opt">Remove all the wrong tokens from the vocabulary first</button>
+    <p class="why">Temperature preserves the ranking. If the top-ranked path is right, accuracy rises; if it's wrong, accuracy can fall to zero, as it did here. To change what the model ranks highest, change the context (lesson 2), the tier, or the effort (lesson 6).</p>
+  </div>
+  <p class="quiz-score"></p>
+</div>
+
+<h2>6. Experiment: you design it (~15 min, about 2 cents)</h2>
+
+<p>Two scripts, already tested. You choose the prompts and decide what counts as variance.</p>
+
+<div class="box">
+  <span class="label">Part A: local, free (~1 min per run)</span>
+  From <code>learning/llm-mechanics/</code>:
+<pre><code>../../.venv/bin/python experiments/sampling.py            # dashboard-name prompt
+../../.venv/bin/python experiments/sampling.py "Name the capital city of Australia. Reply with the city name only." --expect canberra
+../../.venv/bin/python experiments/sampling.py "Your prompt" --expect answer --settings "0;0.3;0.7;1.0,0.9" --n 40</code></pre>
+  <ol>
+    <li>Rerun the Australia command and check that you get the table in section 3. Then change <code>--seed</code>. Which numbers move?</li>
+    <li>Write two prompts of your own, one with a checkable answer and one open-ended. Predict distinct and correct counts for each setting before you run.</li>
+    <li>"Distinct of n" counts "Sydney" and "SYDNEY" as different. For the open-ended prompt, what variance measure would you actually want? How large does n need to be before a 5-point difference in correctness means anything?</li>
+  </ol>
+</div>
+
+<div class="box">
+  <span class="label">Part B: hosted models (~2 min, about 2 cents)</span>
+<pre><code>ant auth login        # yours expired 2026-11-18
+../../.venv/bin/python experiments/sampling_api.py</code></pre>
+  It sends <code>temperature</code> to Haiku 5.5 and prints the 400 (failed requests aren't billed). Then it runs the dashboard prompt 10 times on Haiku 5.5 at its default, and 10 times each on Sonnet 4.6 at T = 0, 0.5, and 1.0 on the old API version. Predict first:
+  <ol>
+    <li>How many distinct names does Haiku 5.5 give out of 10 at its default T = 1? Is that more or less than SmolLM2 at T = 1 (20 of 20)?</li>
+    <li>Sonnet 4.6 at T = 0: is it 1 distinct of 10? If it isn't, keep the output, because lesson 8 opens with it.</li>
+    <li>Optional, if you have an OpenAI key: send <code>temperature</code> to one GPT-6 model and record what happens. The docs don't say, and your answer goes in the reference sheet.</li>
+  </ol>
+</div>
+
+<h2>Leading this</h2>
+<p>"Sampling misuse" is on your mission's review list, and on current models it looks different than it used to. Four questions for design review. <em>Is anyone setting temperature or top-p, and does the target model accept it?</em> A team that pins an old API version to keep the setting has signed up for a forced migration. <em>Is temperature 0 being used as the reason a test runs once?</em> <em>Is a stable output being reported as an accurate one?</em> <em>If variance matters to users, how is it controlled (prompt, format, effort), and was it measured over several samples?</em> If the answer to the last question is "we set the temperature", ask to see the run that shows it worked.</p>
+
+<div class="box">
+  <span class="label">Your turn: draft, don't copy</span>
+  Draft the term or terms in your own words in <code>dictionary/</code>. Since you prefer fewer, broader entries, decide first: one entry (<strong>sampling</strong> or <strong>temperature</strong>) that covers greedy, temperature, top-k, and top-p, or separate ones? Questions for your draft:
+  <ul>
+    <li>Define temperature without the words "creativity" or "randomness". What does it do to the logits?</li>
+    <li>Why does top-p exist if temperature already controls spread? Use your own run, not Holtzman's.</li>
+    <li>Your Next-token prediction entry covers greedy. Does this entry link to it, or repeat it?</li>
+    <li>What should readers avoid? (Candidates: "temperature 0 is deterministic", "lower temperature is more accurate", "set temperature to control the model".) Which can your data support, and which needs lesson 8?</li>
+    <li>The provider table will date quickly. How will your entry stay true when it changes again?</li>
+  </ul>
+  Keep asking: <em>what does my data actually show?</em> Twenty samples per setting is a small n. Bring the draft back and I'll challenge it.
+</div>
+
+<div class="box">
+  <span class="label">Primary source</span>
+  Hugging Face, <a href="https://huggingface.co/blog/how-to-generate">"How to generate text"</a> (15 min). Read from "Sampling" to the end. It covers temperature, top-k, and top-p with runnable code. If you want the argument behind top-p, read Holtzman et al., <a href="https://arxiv.org/abs/1904.09751">"The Curious Case of Neural Text Degeneration"</a> (ICLR 2020), §3 (20 min). Then read the <a href="https://platform.claude.com/docs/en/build-with-claude/thinking">sampling-parameters section</a> of Anthropic's thinking page (2 min) for the current state. Chip Huyen's <em>AI Engineering</em>, ch. 2, covers the same ground from a practitioner's side.
+</div>
+
+<p><em>Anything unclear, or did a number surprise you? Ask me. I'm your teacher, and a good follow-up question is often worth more than the next lesson.</em></p>
+
+<h3>Sources</h3>
+<ol style="font-size:0.85rem">
+  <li id="s1"><a href="https://huggingface.co/blog/how-to-generate">Hugging Face, "How to generate text"</a> (2020, edited July 2023; read 2026-11-29): temperature as sharpening the softmax; T → 0 "becomes equal to greedy decoding"; top-k's fixed K; top-p as "the smallest possible set of words whose cumulative probability exceeds the probability p".</li>
+  <li id="s2"><a href="https://arxiv.org/abs/1904.09751">Holtzman et al., "The Curious Case of Neural Text Degeneration"</a> (ICLR 2020; read 2026-11-29): nucleus sampling, "truncating the unreliable tail"; §3.3 "lowering the temperature improves generation quality, it comes at the cost of decreasing diversity"; §1 temperature "without sufficiently suppressing the unreliable tail".</li>
+  <li id="s3"><a href="https://huggingface.co/docs/transformers/main_classes/text_generation">Hugging Face Transformers, "Generation"</a> (v5.24.1; read 2026-11-29): GenerationConfig defaults temperature 1.0, top_k 50, top_p 1.0 unless set in the model's <code>generation_config.json</code>; <code>do_sample</code>.</li>
+  <li id="s4"><a href="https://platform.claude.com/docs/en/build-with-claude/thinking">Anthropic, "Thinking", sampling parameters section</a> (read 2026-11-29): the model list that rejects non-default values on every request; the 400 for sending temperature and top_p together; top_p default 0.99; older models' thinking restrictions; 2026-10-21 rejects them on every model.</li>
+  <li id="s5"><a href="https://platform.claude.com/docs/en/api/migration-2026-10-21">Anthropic, "Migrating to API version 2026-10-21"</a> (read 2026-11-29): "Sampling parameters are removed"; the default temperature of 1.0; "No other setting replaces it"; SDK versions that send the new version.</li>
+  <li id="s6"><a href="https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide">Anthropic, "Claude Haiku 5.5 migration guide"</a> (read 2026-11-29): "omit temperature, top_p, and top_k and use prompting to guide the model's behavior instead."</li>
+  <li id="s7"><a href="https://platform.claude.com/docs/en/about-claude/model-deprecations">Anthropic, "Model deprecations"</a> (read 2026-11-29): Claude Sonnet 4.6 active, retiring not sooner than 2027-02-17. Price $3 / $15 per MTok from the <a href="https://platform.claude.com/docs/en/about-claude/pricing">pricing page</a>.</li>
+  <li id="s8"><a href="https://developers.openai.com/api/reference/resources/responses/methods/create">OpenAI, "Create a model response"</a> (read 2026-11-29): temperature 0–2, default 1; top_p 0–1, default 1; "We generally recommend altering this or top_p but not both."</li>
+  <li id="s9"><a href="https://developers.openai.com/api/docs/guides/reasoning">OpenAI, "Reasoning models"</a> and the <a href="https://developers.openai.com/api/docs/models">GPT-6 model pages</a> (read 2026-11-29): no statement on whether temperature or top_p is accepted.</li>
+  <li id="s10"><a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/">Thinking Machines, "Defeating Nondeterminism in LLM Inference"</a> (2025): why temperature 0 still varies. Lesson 8's primary source.</li>
+</ol>
+
+<footer class="lesson-foot">
+  <nav>
+    <span>Previous: <a href="0006-model-tiers.html">Lesson 6, Model tiers</a></span>
+    <span>Reference: <a href="../reference/sampling.html">Sampling</a> · <a href="../reference/generation-loop.html">The generation loop</a></span>
+    <span id="next">Next: Lesson 8, Non-determinism beyond sampling (not yet written)</span>
+  </nav>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/sampler.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+/* Temperature / top-p explorer (widgets/sampler.js). Uses the site's
+   Bootstrap variables where they exist, so it follows the Quarto theme. */
+.sampler {
+  --sp-bar: #2780e3;
+  --sp-line: var(--bs-border-color, #dee2e6);
+  --sp-muted: var(--bs-secondary-color, #6c757d);
+  --sp-surface: var(--bs-body-bg, #fff);
+  --sp-free: var(--bs-tertiary-bg, #f1f3f5);
+  border: 1px solid var(--sp-line);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem;
+  margin: 1.2rem 0;
+  font-size: 0.95rem;
+}
+.sampler .sp-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.7rem; }
+.sampler .sp-tab {
+  font: inherit; font-size: 0.82rem; color: var(--sp-muted); background: var(--sp-surface);
+  border: 1px solid var(--sp-line); border-radius: 999px; padding: 0.25rem 0.75rem; cursor: pointer;
+}
+.sampler .sp-tab[aria-pressed="true"] { color: var(--sp-bar); border-color: var(--sp-bar); font-weight: 600; }
+.sampler .sp-prompt { font-size: 0.85rem; color: var(--sp-muted); margin: 0 0 0.8rem; }
+.sampler .sp-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem 1.4rem; margin-bottom: 0.9rem; }
+@media (max-width: 640px) { .sampler .sp-controls { grid-template-columns: 1fr; } }
+.sampler .sp-field { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--sp-muted); min-width: 0; }
+.sampler .sp-field input { accent-color: var(--sp-bar); width: 100%; margin-top: 0.3rem; }
+.sampler .sp-val { color: var(--bs-body-color, #212529); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 0.3rem; }
+.sampler .sp-row {
+  display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 3.6rem; align-items: center;
+  gap: 0 0.6rem; padding: 0.18rem 0;
+}
+.sampler .sp-tok { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sampler .sp-gloss { grid-column: 1 / -1; font-size: 0.74rem; color: var(--sp-muted); margin-top: -0.05rem; }
+.sampler .sp-track { height: 0.9rem; background: var(--sp-free); border-radius: 3px; overflow: hidden; }
+.sampler .sp-bar { height: 100%; background: var(--sp-bar); border-radius: 3px; }
+.sampler .sp-p { text-align: right; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.sampler .sp-row.sp-other .sp-tok { font-family: inherit; font-style: italic; color: var(--sp-muted); }
+.sampler .sp-row.sp-cut .sp-tok, .sampler .sp-row.sp-cut .sp-p { color: var(--sp-muted); text-decoration: line-through; opacity: 0.65; }
+.sampler .sp-row.sp-cut .sp-bar { background: transparent; }
+.sampler .sp-status { margin-top: 0.8rem; padding: 0.6rem 0.8rem; border-radius: 6px; background: var(--sp-free); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.sampler .sp-draw {
+  font: inherit; font-size: 0.85rem; margin-top: 0.8rem; padding: 0.35rem 0.9rem; cursor: pointer;
+  color: var(--sp-surface); background: var(--sp-bar); border: 0; border-radius: 6px;
+}
+.sampler .sp-drawn { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; min-height: 1.6rem; }
+.sampler .sp-drawn span {
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 0.8rem; padding: 0.1rem 0.45rem;
+  border: 1px solid var(--sp-line); border-radius: 4px;
+}
+.sampler .sp-foot { margin-top: 0.6rem; font-size: 0.78rem; color: var(--sp-muted); }

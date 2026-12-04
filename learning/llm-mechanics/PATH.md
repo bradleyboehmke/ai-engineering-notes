@@ -32,6 +32,8 @@ The five areas from your outline are kept, with two changes:
 | 8 | Non-determinism beyond sampling | Explain why temperature 0 still varies, and what that means for testing | Run temperature 0 twenty times; count distinct outputs | Thinking Machines |
 | 9 | Hallucination and knowledge cutoff | Explain hallucination as plausible-text prediction plus evals that reward guessing | Ask about post-cutoff events and obscure facts; label the failures | OpenAI, "Why LMs Hallucinate" |
 
+Changed 2026-11-29: current Claude models reject `temperature` and `top_p` (400), so lesson 7's experiment runs the 20× sweep on a local model (SmolLM2) and on Sonnet 4.6 pinned to the old API version, and adds "you can't set it" as the builder lesson.
+
 **Checkpoint 2:** draft topic page "Why outputs vary". Its "Leading this" section is the bridge to evals: why "run it once and check" stops working.
 
 ## Block D: What a request is, and what it costs (week 3–4)

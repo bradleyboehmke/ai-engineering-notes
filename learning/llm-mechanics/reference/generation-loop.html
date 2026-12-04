@@ -19,7 +19,7 @@
 repeat:
     logits = model(tokens)[-1]       # one score per vocabulary token
     probs  = softmax(logits)          # distribution over the vocabulary
-    next   = choose(probs)            # greedy = argmax · sampling = lesson 7
+    next   = choose(probs)            # greedy = argmax · sampling: see <a href="sampling.html">Sampling</a>
     tokens.append(next)               # output becomes input
 until next == end_of_text or len(new tokens) == max_tokens
 return detokenize(new tokens)</code></pre>
