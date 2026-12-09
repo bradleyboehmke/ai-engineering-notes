@@ -4,10 +4,12 @@ An open-ended path into AI Engineering, learned and documented in public by
 [Brad Boehmke](https://github.com/bradleyboehmke).
 
 I'm a data scientist and team lead moving into AI Engineering. This repo is
-both my learning system and its output: a website of standalone topics, a
-linked dictionary of terms, prototypes, and the tools I build along the way.
-Every topic is written through two lenses: doing the engineering, and leading
-the people who do it.
+where I learn it: a daily Study (a short reading, experiments, and check
+questions), my learning records, and my rough drafts. What I choose to write up
+for others is published in the
+[Data Science & AI Field Guide](https://bradleyboehmke.github.io/ds-ai-field-guide/)'s
+AI Engineering path (see `docs/adr/0003-learning-here-publishing-in-the-field-guide.md`).
+The site below stays up until its dictionary terms have moved there.
 
 ## What's here
 
@@ -18,7 +20,7 @@ the people who do it.
 | `essays/` | Synthesis and opinion | Yes |
 | `prototypes/` | Side projects with write-ups | Yes |
 | `tools/` | Skills and scheduled tasks built for this repo | Yes |
-| `learning/` | `/teach` workspaces, one per theme | No |
+| `learning/` | One workspace per theme: path, Studies, learning records, experiments, drafts | No |
 | `notes/` | Raw notes per source | No |
 | `inbox/` | Radar proposals awaiting screening | No |
 | `docs/` | Architecture decisions and agent configuration | No |
@@ -37,10 +39,13 @@ Open questions and planned work live in
 
 ## How it works
 
-Curate, screen, learn, distill, connect. A scheduled radar proposes reading; I
-screen it against the roadmap; skills help me learn and test my understanding;
-I draft pages and dictionary terms in my own words, and an agent challenges and
-sharpens them; links tie them into a network.
+A scheduled job writes the next Study each morning from the theme's path,
+adapted to my last learning record, and opens it as a PR plus a claude.ai
+artifact. I read it on my phone, run its experiments at my computer, and record
+what I ran, found, and asked. Merging the PR closes the Study, and the next one
+arrives the following morning. At checkpoints I draft terms and pages in my own
+words; when I choose to publish one, I write it up in the field guide. See
+`docs/agents/study-job.md`.
 
 ## Influences
 
@@ -55,4 +60,4 @@ Writing is licensed under [CC BY 4.0](LICENSE). Code (in `tools/`,
 
 ## Status
 
-Seeding. The site skeleton comes first; content follows the roadmap.
+Learning. Stage 1 (LLM mechanics) is under way; publishing has moved to the field guide.

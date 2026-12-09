@@ -67,6 +67,26 @@ _Avoid_: Status (reserved for stages)
 
 ## Workflow
 
+**Study**:
+One day's generated learning material for a topic: a short reading, an
+experiment, and check questions, taken from the next row of the theme's path
+and adapted to how the previous Study went. Brad works through it, and it is
+closed once that work is recorded.
+_Avoid_: Lesson (reserved for a published page on a ds-ai-field-guide path),
+session, unit
+
+**Checkpoint Study**:
+A Study with no new material, at a checkpoint in a theme's path: it recaps that
+block's learning records and prompts Brad's drafts. It is closed once the
+drafts are committed.
+_Avoid_: Review, recap
+
+**Learning record**:
+Brad's record of one Study: what he ran and its output, what surprised him, his
+questions and their answers, and what review corrected. The next Study adapts
+from it.
+_Avoid_: Log, journal, notes
+
 **Radar**:
 The scheduled task that proposes posts and papers into `inbox/`.
 _Avoid_: Feed, crawler

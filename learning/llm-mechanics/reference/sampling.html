@@ -11,7 +11,7 @@
 <header class="lesson-head">
   <div class="kicker">LLM mechanics · Reference</div>
   <h1>Sampling</h1>
-  <p>From <a href="../lessons/0007-sampling-temperature-and-top-p.html">Lesson 7</a>. What fills <code>next = choose(probs)</code> in <a href="generation-loop.html">the generation loop</a>, and where you can still choose it.</p>
+  <p>From <a href="../studies/0007-sampling-temperature-and-top-p.html">Lesson 7</a>. What fills <code>next = choose(probs)</code> in <a href="generation-loop.html">the generation loop</a>, and where you can still choose it.</p>
 </header>
 
 <h2>The algorithm (one step)</h2>
@@ -64,7 +64,7 @@ return sample(p)</code></pre>
     <tr><th>Consistency ≠ correctness</th><td>Low temperature reduces variance. If the mode is wrong, it converges on the wrong answer.</td></tr>
     <tr><th>No new capability</th><td>Sampling only reallocates mass among what the model already ranks. To change the ranking, change the context, tier, or effort.</td></tr>
     <tr><th>Truncation is per step</th><td>Top-p can cut the right path at any step, and a sequence of plausible tokens can still be wrong ("Canonberra").</td></tr>
-    <tr><th>Evals</th><td>"T = 0, so run once" fails: current Claude rejects the setting, and T = 0 isn't reproducible on hosted inference anyway (<a href="../lessons/0007-sampling-temperature-and-top-p.html#next">lesson 8</a>). Sample n times and measure the spread.</td></tr>
+    <tr><th>Evals</th><td>"T = 0, so run once" fails: current Claude rejects the setting, and T = 0 isn't reproducible on hosted inference anyway (<a href="../studies/0007-sampling-temperature-and-top-p.html#next">lesson 8</a>). Sample n times and measure the spread.</td></tr>
     <tr><th>Migration risk</th><td>Pinning an old API version to keep <code>temperature</code> ties the route to a model with a retirement date.</td></tr>
   </tbody>
 </table></div>

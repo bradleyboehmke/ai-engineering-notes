@@ -12,6 +12,10 @@ cover a single decision; when one changes part of this record, mark that part
 
 ## Form
 
+Superseded by ADR-0003: this repo no longer publishes. Writing for others is
+drafted in ds-ai-field-guide, and the site retires once its dictionary terms
+have migrated there.
+
 One git repo of plain markdown and Quarto files, published as a Quarto
 **website** (not a book) on GitHub Pages. Pages are non-linear: every page
 stands alone, order is metadata, and views (Path, Theme, Recent, Type, plus a
@@ -20,6 +24,10 @@ book was rejected because it imposes a single reading order on content that is
 meant to be entered anywhere.
 
 ## Content types and folders
+
+Superseded by ADR-0003: the published folders stop growing and retire with
+the site. The working folders remain, with `learning/<theme>/` now holding
+Studies, learning records, experiments and drafts.
 
 Five page types: `topic`, `term`, `essay`, `prototype`, `tool`. Folders are by
 **type** (`topics/`, `dictionary/`, `essays/`, `prototypes/`, `tools/`), with
