@@ -431,7 +431,7 @@ calls are billed to your account: **the default run (40 calls) costs about
   `claude-sonnet-4-6` on API version 2023-06-01 at T = 0, 0.5, and 1, with
   `max_tokens` of 1,024. The request ID is trimmed from the step 1 error.
 - Top-p 0.5 token counts across prompts: lesson 7,
-  [Sampling: temperature and top-p](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/lessons/0007-sampling-temperature-and-top-p.html),
+  [Sampling: temperature and top-p](https://github.com/bradleyboehmke/ai-engineering-notes/blob/main/learning/llm-mechanics/studies/0007-sampling-temperature-and-top-p.html),
   2026-11-29.
 - [Hugging Face Transformers, "Generation"](https://huggingface.co/docs/transformers/main_classes/text_generation):
   default top-k of 50, read 2026-11-29.
