@@ -61,12 +61,13 @@ angle has more to say, it gets its own leader page.
 
 ## Rules I hold myself to
 
-- **I draft first.** For term and page drafts here (`learning/<theme>/drafts/`)
-  and write-ups in the field guide alike, I write the first draft. The agent
-  then challenges my understanding (questions, gaps, misconceptions) and helps
-  me edit toward clarity. It never writes the first draft, and agent-written
-  notes don't count as learning. Studies are agent-written teaching material,
-  not drafts.
+- **I draft first.** For term and page drafts here (`learning/<theme>/drafts/`),
+  I write the first draft. The agent then challenges my understanding
+  (questions, gaps, misconceptions) and helps me edit toward clarity. It never
+  writes the first draft, and agent-written notes don't count as learning.
+  Studies are agent-written teaching material, not drafts. Write-ups in the
+  field guide work differently: an agent drafts them from my direction and I
+  review (ADR-0003, amended).
 - Do a task by hand a few times before building a tool for it.
 - Install existing skills (`/teach`, `/grill-me`) before building my own.
 - A stage is done when I've closed its Studies and written its checkpoint

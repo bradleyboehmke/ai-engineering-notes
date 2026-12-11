@@ -44,7 +44,8 @@ adapted to my last learning record, and opens it as a PR plus a claude.ai
 artifact. I read it on my phone, run its experiments at my computer, and record
 what I ran, found, and asked. Merging the PR closes the Study, and the next one
 arrives the following morning. At checkpoints I draft terms and pages in my own
-words; when I choose to publish one, I write it up in the field guide. See
+words; when I choose to publish one, an agent writes it up in the field guide
+from my direction and I review it. See
 `docs/agents/study-job.md`.
 
 ## Influences

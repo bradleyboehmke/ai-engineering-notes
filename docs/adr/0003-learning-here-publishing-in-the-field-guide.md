@@ -27,7 +27,11 @@ How learning works now (#21):
 - **The job never runs experiments.** Every result in a Study comes from my
   own run.
 - **Term and page drafts go in `learning/<theme>/drafts/`.** "I draft first"
-  now covers those drafts here, and the write-ups in the field guide.
+  covers those drafts here.
+  - *Amended 2026-12-10 (#24):* it no longer covers write-ups in the field
+    guide. There, an agent drafts from my direction and I review
+    ([ds-ai-field-guide#29](https://github.com/bradleyboehmke/ds-ai-field-guide/issues/29)).
+    A Study still never goes into a write-up as-is.
 - **Each tool lives where its output goes.** Learning tools (the Study job, the
   radar, `/review`) stay here. Publishing tools (the auto-linker, `/define`,
   graders for write-ups) are built in the field guide.
