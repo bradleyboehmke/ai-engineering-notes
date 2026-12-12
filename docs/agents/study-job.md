@@ -17,7 +17,21 @@ workspace is `learning/<slug>/`. If no stage, or more than one, is marked
 `learning`, stop and notify (step 5): "No single stage is marked learning in
 ROADMAP.md."
 
-Run, from the repo root on `main`:
+First check for an open Study PR. `scripts.next_study` reads `main` only, so
+it can't see a Study that was written but whose PR hasn't merged yet; without
+this check, every run writes that Study again as a duplicate PR.
+
+```
+gh api "repos/bradleyboehmke/ai-engineering-notes/pulls?state=open&per_page=100" \
+  --jq '.[] | select(.title | startswith("Study ")) | "#\(.number) \(.title)"'
+```
+
+If it prints anything, write nothing and stop. Notify (step 5): "Study PR
+`#<number>` (`<title>`) is still open: merge it with your learning record and
+experiment output to get the next one." If the call fails, stop and notify
+with the error rather than guess.
+
+Otherwise run, from the repo root on `main`:
 
 ```
 python3 -m scripts.next_study learning/<slug>

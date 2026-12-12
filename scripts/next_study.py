@@ -3,7 +3,8 @@
 The job (docs/agents/study-job.md) calls this first and branches on the result,
 so it never has to infer state from prose. It reads files only: a Study is
 closed when its learning record exists, and a record reaches `main` only
-through the Study's merged PR.
+through the Study's merged PR. It can't see a Study whose PR is still open, so
+the job checks for open Study PRs before calling this.
 
     python -m scripts.next_study learning/<theme>   # prints one JSON object
 
