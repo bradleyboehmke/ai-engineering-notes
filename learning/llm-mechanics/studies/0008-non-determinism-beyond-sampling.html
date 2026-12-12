@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study 0008 · Non-determinism beyond sampling</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+
+<header class="lesson-head">
+  <div class="kicker">LLM mechanics · Study 0008 · Lesson 8 of 16 · Block C: Why outputs vary · ~30 min</div>
+  <h1>Non-determinism beyond sampling</h1>
+  <p class="win"><strong>Win:</strong> by the end you can explain why the same request at temperature 0 can still return different text on hosted inference (the batch your request shares changes its arithmetic), say why short answers hide it, and set a testing rule for your team that doesn't depend on "run it once".</p>
+</header>
+
+<p>You left one claim open in your Sampling entry: <em>"temperature 0 is deterministic"</em>. You wrote that your evidence "fits it but doesn't prove it on hosted inference". You had two pieces of evidence:</p>
+<ul>
+  <li><strong>Local:</strong> greedy decoding on SmolLM2 gave "Can you please provide the city name?" 20 times out of 20.</li>
+  <li><strong>Hosted:</strong> Sonnet 4.6 at T = 0 (API version 2023-06-01) gave <code>**ChurnWatch**</code> 10 times out of 10, about 8 output tokens each.</li>
+</ul>
+<p>This Study settles that claim. Before reading on, write down one thing each result <em>can't</em> show. The rest of the page is the answer.</p>
+
+<h2>1. The usual story: floating point plus concurrency</h2>
+
+<p>Floating-point addition isn't associative: <code>(a + b) + c</code> and <code>a + (b + c)</code> can differ in the last bits, because each addition rounds. A forward pass is billions of additions inside matrix multiplies, normalisations and attention. The common explanation for varying output at T = 0 adds concurrency: GPU threads finish in an unpredictable order, so the sums are added in an unpredictable order.</p>
+
+<p>Thinking Machines (Horace He and colleagues, September 2025) tested that story and found it incomplete: <em>"While this hypothesis is not entirely wrong, it doesn't reveal the full picture."</em><a class="cite" href="#s1">1</a> Their point is that the kernels in a typical LLM forward pass don't use the atomic, order-of-arrival additions that make GPU <em>training</em> non-deterministic. Run the same batch through the same server twice and you get the same bits.</p>
+
+<div class="aside">
+  <span class="label">Where ML intuition misleads</span>
+  You know non-determinism from training: atomic adds in backward passes, and the fix of PyTorch's <code>use_deterministic_algorithms</code> with fixed seeds. That fix makes <em>the same batch</em> reproducible. It doesn't make one example's result independent of <em>what else is in the batch</em>. In inference that second property is the one that fails, and the deterministic-algorithms flag doesn't address it.
+</div>
+
+<h2>2. The real cause: your request shares a batch</h2>
+
+<p>An inference server doesn't run your request alone. To keep the GPU busy it batches requests from many users together, and the batch size changes from moment to moment with load. Kernels are tuned per shape: for a different batch size, a matrix multiply or a normalisation may split its reduction differently across cores. A different split means a different addition order, so the low bits of <em>your</em> row change even though your inputs didn't. Thinking Machines call the missing property <strong>batch invariance</strong>. Their summary: the server is deterministic, but load varies, so from each user's side the result is not.<a class="cite" href="#s1">1</a></p>
+
+<p>So from your side, the output depends on three things: the model, your request, and who else happened to be on the server at that millisecond. You control the first two. You can't see the third.</p>
+
+<div class="aside">
+  <span class="label">ML anchor</span>
+  Treat it as a hidden nuisance variable that's correlated with time of day and traffic, and is never logged on your side. It's like evaluating a model whose predictions depend slightly on the other rows in the minibatch. With batch norm in train mode, that's literally true. Most of the time the effect is tiny. The question is when tiny becomes visible.
+</div>
+
+<h2>3. How a last-bit difference becomes a different answer</h2>
+
+<p>A change in the last bits of a logit only matters at a <strong>near-tie</strong>: a step where the top two tokens are almost equally likely, so a tiny shift reorders them and greedy picks the other one. Once that happens, <a href="0002-the-generation-loop.html">lesson 2</a>'s rule takes over: every later token is conditioned on the one just emitted. You saw it in Study 0007, where greedy committed to "Can" and the reply became a question. One flipped token can rewrite the rest of the answer.</p>
+
+<p>Thinking Machines measured it. They sampled 1,000 completions of 1,000 tokens from Qwen3-235B at temperature 0 with the prompt "Tell me about Richard Feynman", on their own vLLM server:<a class="cite" href="#s1">1</a></p>
+
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>Unique completions</th><td class="num">80 of 1,000</td></tr>
+    <tr><th>Most common completion</th><td class="num">78 of 1,000</td></tr>
+    <tr><th>First split</th><td>token 103: <em>"Queens, New York"</em> (992) vs <em>"New York City"</em> (8)</td></tr>
+    <tr><th>With batch-invariant kernels</th><td class="num">1 unique: all 1,000 identical</td></tr>
+  </tbody>
+  <caption>Thinking Machines, "Defeating Nondeterminism in LLM Inference" (September 2025; read 2026-12-12). Self-hosted open model, not a commercial API.</caption>
+</table>
+</div>
+
+<p>Two things in that table answer your open claim.</p>
+<p><strong>Every completion matched for 102 tokens.</strong> Your Sonnet 4.6 answer was about 8 tokens long, on a prompt where the model was very sure. That's the ceiling effect from Study 0006 again: the test had no room to show the thing you were testing for. Ten identical 8-token outputs fit "deterministic", and they fit "varies rarely and only on long or uncertain outputs" just as well.</p>
+<p><strong>Splits compound.</strong> One near-tie at token 103 split the outputs 992 to 8. Further splits later on left the most common completion at only 78 of 1,000. In a long answer, "most runs agree" can mean the opening matches while most of the full outputs differ.</p>
+
+<p>Your local greedy run is a different case. It ran one sequence on one CPU with a batch size of 1 every time, so it held constant the very thing that varies on a server. It shows that <em>your setup</em> is deterministic. It doesn't show that temperature 0 is.</p>
+
+<p>The fix exists, and it has a cost. With batch-invariant kernels, 1,000 requests on Qwen3-8B took 55 s at first and 42 s after a better attention kernel, against 26 s for default vLLM.<a class="cite" href="#s1">1</a> That's roughly 1.6× slower, which explains why a provider tuned for throughput and price wouldn't make it the default. Their stated motive was reinforcement learning, not product reproducibility: when the sampler and the trainer compute the same numbers bit for bit, on-policy RL really is on-policy.</p>
+
+<h2>4. What providers promise</h2>
+
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>Anthropic</th><td><em>"Even with temperature set to 0, the results will not be fully deterministic, and identical inputs might produce different outputs across API calls. This applies both to Anthropic's first-party inference service and to inference through third-party cloud providers."</em><a class="cite" href="#s2">2</a> Since API version 2026-10-21 you can't send <code>temperature</code> at all (Study 0007), and there is no seed parameter.<a class="cite" href="#s3">3</a></td></tr>
+    <tr><th>OpenAI, Chat Completions</th><td><code>seed</code>, in beta: <em>"If specified, our system will make a best effort to sample deterministically"</em>, and <em>"Determinism is not guaranteed"</em>. Check the response's <code>system_fingerprint</code>, which <em>"represents the backend configuration that the model runs with"</em>. If it changes between runs, the backend changed under you.<a class="cite" href="#s4">4</a></td></tr>
+    <tr><th>OpenAI, Responses API</th><td>No <code>seed</code> parameter in the request reference (searched 2026-12-12).<a class="cite" href="#s5">5</a> The newer API doesn't offer even the best-effort version.</td></tr>
+  </tbody>
+  <caption>Read 2026-12-12. Neither provider offers bitwise reproducibility. The strongest promise either makes is "best effort".</caption>
+</table>
+</div>
+
+<p>Batching isn't the only source of variance outside sampling. Every one of the following changes the output with your code unchanged:</p>
+<ul>
+  <li><strong>Backend changes.</strong> New hardware, a kernel update, or a different serving region. A fingerprint shows these where one exists; Claude responses don't carry one.</li>
+  <li><strong>Your own input drifting.</strong> A timestamp in the system prompt, retrieved chunks that come back in a different order when scores tie, a tool result that changed. These are the easiest to fix and the most often missed.</li>
+  <li><strong>Thinking.</strong> On Claude 5 models thinking is adaptive and on by default (Study 0005). Variance in the hidden reasoning reaches the visible answer. Your <code>thinking_api.py</code> runs showed it in token counts: medium effort used 419 output tokens in one run and 480 in the next, on the same question.</li>
+</ul>
+
+<h2>5. Which source explains it?</h2>
+
+<p>For each observation, pick the most likely cause. Some could be several. Pick the one you'd check first.</p>
+
+<div class="match" data-choices='["Sampling", "Batch composition", "Backend change", "Your input changed"]'>
+  <div class="match-item" data-answer="Sampling">
+    <pre>Haiku 5.5 at its defaults, same prompt, 10 calls: ChurnPulse ×7, ChurnRadar, ChurnWatch, one more. (Your Study 0007 run.)</pre>
+    <p class="why">Haiku 5.5 runs at temperature 1.0 and you can't lower it. A short answer with several good options is what sampling at T = 1 looks like. Batching may add to it, but it isn't needed to explain it.</p>
+  </div>
+  <div class="match-item" data-answer="Batch composition">
+    <pre>Self-hosted model, greedy decoding, fixed prompt. Identical in a quiet test at night. Under daytime traffic, about 1 reply in 100 differs, always after the first hundred or so tokens.</pre>
+    <p class="why">Sampling is off, so it isn't that. The code, model and prompt are fixed. The variable that changes between night and day is load, so batch size. Late, rare splits are the near-tie pattern from section 3.</p>
+  </div>
+  <div class="match-item" data-answer="Backend change">
+    <pre>An eval run on Chat Completions with temperature 0 and seed 42 gave 91% last Tuesday and 87% today. The system_fingerprint differs between the two runs.</pre>
+    <p class="why">The fingerprint exists to flag this: the backend configuration changed between runs. Even with the same fingerprint, a 4-point change on a small eval set could be noise. Check n before you blame anything.</p>
+  </div>
+  <div class="match-item" data-answer="Your input changed">
+    <pre>A summariser's output changes every day, though the documents haven't. Its system prompt starts "Today is {date}."</pre>
+    <p class="why">The model never saw the same request twice. Log the exact request you sent before you blame the model. This is the cheapest source to fix, and the one an engineer is most likely to rule out without checking.</p>
+  </div>
+  <p class="match-score"></p>
+</div>
+
+<h2>6. Check yourself</h2>
+
+<div class="quiz">
+  <div class="quiz-q">
+    <p class="stem">Your Sonnet 4.6 run gave the same 8-token answer 10 times at T = 0. What does that show?</p>
+    <button class="opt">Sonnet 4.6 is deterministic at temperature 0</button>
+    <button class="opt" data-correct>Little: a short, confident answer has few chances to hit a near-tie</button>
+    <button class="opt">The server wasn't batching your requests</button>
+    <button class="opt">Batch effects only affect open-weight models</button>
+    <p class="why">In Thinking Machines' test every completion agreed for 102 tokens. Divergence needs a near-tie, and long or uncertain outputs have more of them. Your test design couldn't fail, which is the same ceiling effect you spotted in Study 0006.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">According to Thinking Machines, what mainly makes T = 0 output vary for a user of an inference server?</p>
+    <button class="opt">Random seeds that the GPU picks for each request</button>
+    <button class="opt">Threads adding results in whatever order they finish</button>
+    <button class="opt" data-correct>Batch size changes with load, and kernels aren't batch-invariant</button>
+    <button class="opt">Temperature 0 gets rounded up to a small positive value</button>
+    <p class="why">The forward-pass kernels are run-to-run deterministic for a fixed batch. What changes is the batch, because other users' traffic changes, and the reduction order for your row changes with it.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">An engineer turns on PyTorch's <code>use_deterministic_algorithms</code> on your self-hosted inference server. Are users' T = 0 outputs now reproducible?</p>
+    <button class="opt">Yes, because every kernel is now deterministic</button>
+    <button class="opt" data-correct>Not necessarily: the same batch reproduces, but users' batches differ</button>
+    <button class="opt">Only if every user sends the same seed</button>
+    <button class="opt">No, because the flag only applies during training</button>
+    <p class="why">Determinism and batch invariance are different properties. The flag gives you the first. A user's result still depends on which other requests shared their batch.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">What does OpenAI's <code>seed</code> parameter (Chat Completions) give you?</p>
+    <button class="opt">Bit-identical outputs whenever the prompt is the same</button>
+    <button class="opt">The same output as long as temperature is also 0</button>
+    <button class="opt" data-correct>A best effort, plus a fingerprint to tell you when the backend changed</button>
+    <button class="opt">Nothing, because the parameter was removed in 2024</button>
+    <p class="why">It's beta and "best effort", and "Determinism is not guaranteed". <code>system_fingerprint</code> tells you when a difference came from a backend change. The Responses API has no seed at all, and neither does Claude.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">A test for an LLM feature asserts an exact string match against yesterday's output. It fails once in twenty CI runs. What's the best fix?</p>
+    <button class="opt">Retry the failed test until it passes, then merge</button>
+    <button class="opt">Pin the API to an older version that accepts temperature 0</button>
+    <button class="opt" data-correct>Assert properties of the output, over several samples where it matters</button>
+    <button class="opt">Cache the first response and compare against the cache</button>
+    <p class="why">Exact-match on generated text tests the noise, not the feature. Check what has to hold (format, the number, the label, the constraint), and for quality measure a rate over k samples. Retries hide real regressions, pinning buys a deadline, and a cache tests nothing.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">Batch-invariant kernels make T = 0 reproducible. Why aren't they the default on hosted APIs?</p>
+    <button class="opt">They only work for models below about 10B parameters</button>
+    <button class="opt" data-correct>They cost throughput: roughly 1.6× slower in Thinking Machines' test</button>
+    <button class="opt">They change the model's answers, so accuracy drops</button>
+    <button class="opt">They need every user to send the same batch size</button>
+    <p class="why">26 s against 42 s for 1,000 requests, after optimising. A provider that runs that slower pays for it in GPUs and price, to deliver something most users don't ask for. Whether a team should pay it for its own self-hosted model is a real design decision.</p>
+  </div>
+  <p class="quiz-score"></p>
+</div>
+
+<h2>7. Experiment: you design it (~20 min, about 11 cents)</h2>
+
+<div class="box">
+  <span class="label">Part A: the mechanism, local and free (~3 min)</span>
+  From <code>learning/llm-mechanics/</code>:
+<pre><code>../../.venv/bin/python experiments/batch_invariance.py
+../../.venv/bin/python experiments/batch_invariance.py --dtype bfloat16 --batches "2;8;32;128"</code></pre>
+  Part 1 sums the same 100,000 numbers in three orders. Part 2 multiplies one row alone and inside a batch. Part 3 greedy-decodes SmolLM2 alone and next to random neighbours. Predict first:
+  <ol>
+    <li>Do the three sums in part 1 agree to all printed digits? Which order is closest to exact, and why?</li>
+    <li>On your CPU, is the batched row in part 2 bit-identical in float32? In bfloat16? Either answer is a result: it tells you about this kernel at these shapes.</li>
+    <li>If part 3 diverges, read the top-2 logit gap it prints at the split. Is it a near-tie? If it never diverges, what would you change to give it a chance?</li>
+  </ol>
+</div>
+
+<div class="box">
+  <span class="label">Part B: a hosted model, with a test that can fail (~5 min, about 11 cents)</span>
+<pre><code>ant auth login        # if your login has expired again
+../../.venv/bin/python experiments/nondeterminism_api.py --out experiments/nondeterminism_runs.jsonl</code></pre>
+  It sends one prompt 20 times to Haiku 5.5 at its defaults and 20 times to Sonnet 4.6 at T = 0 (thinking off for both). It prints distinct outputs, length spread, and the word where outputs first split from the most common one. The default prompt asks for about 250 words. That's longer than your ChurnWatch test, but it's still our prompt, not yours.
+  <ol>
+    <li><strong>Design the prompt.</strong> Your Study 0006 instinct applies: a test that can't fail tells you nothing. What makes a prompt likely to hit near-ties? Think about length, many equally good wordings, and no single right answer. Write it to a file and pass <code>--prompt-file</code>.</li>
+    <li><strong>Predict:</strong> how many distinct outputs of 20 for Sonnet 4.6 at T = 0? At roughly which word will the first split come?</li>
+    <li><strong>Then ask what your data shows.</strong> If Sonnet 4.6 gives 1 distinct of 20 on a 300-word answer, does that settle your claim? If it gives 3, could anything other than batching explain it? (Look at the list in section 4.)</li>
+    <li>Optional: run it again with <code>--parallel 10</code>. Did sending your own requests together change anything? Why would you expect it not to?</li>
+  </ol>
+</div>
+
+<h2>Leading this</h2>
+<p>This is the bridge to evals that Checkpoint 2's topic page needs. Three positions to hold in review. <em>"We set temperature to 0, so it's reproducible"</em> is false twice over: you can't set it on current Claude models, and where you can, the server's batching still varies the output. <em>Exact-match tests on generated text are flaky by design.</em> Test properties, and when quality is the question, report a rate over several samples with its n. <em>Log the exact request.</em> Most "the model changed" reports turn out to be the input changing: a date, an ordering, a tool result. Where bitwise reproducibility matters (an audit trail, RL training, a regression you must replay), it's an infrastructure choice: self-hosted with batch-invariant kernels, at a throughput cost. It isn't a parameter on someone else's API. Ask which of those your team needs before it asks the provider for the impossible.</p>
+
+<div class="box">
+  <span class="label">Your turn: settle your claim, then draft</span>
+  First, go back to "What to avoid" in your Sampling entry and decide what happens to "temperature 0 is deterministic". You don't have to cite Thinking Machines; your own Part B run may be enough. Then decide whether this Study needs a term of its own, or whether it's a section of Checkpoint 2's topic page, <em>Why outputs vary</em>. Questions for the draft:
+  <ul>
+    <li>Define non-determinism for an LLM call without using "random". What exactly is held fixed, and what isn't?</li>
+    <li>Explain batch invariance to an engineer who knows <code>use_deterministic_algorithms</code>. What does that flag fix, and what doesn't it fix?</li>
+    <li>Why did your 10/10 ChurnWatch run not settle it, and what did your Part B design change?</li>
+    <li>What testing rule would you put in a team's review checklist? Make it something a reviewer can check.</li>
+  </ul>
+  Bring the draft back and I'll challenge it.
+</div>
+
+<div class="box">
+  <span class="label">Primary source</span>
+  Thinking Machines, <a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/">"Defeating Nondeterminism in LLM Inference"</a> (Horace He et al., September 2025; ~30 min). Read the opening up to and including the batch-invariance section, then the experiments and the RL section at the end. Skim the kernel-by-kernel middle (RMSNorm, matmul, attention) unless you want to see how each reduction is made invariant. Then read the Temperature entry in Anthropic's <a href="https://platform.claude.com/docs/en/about-claude/glossary">glossary</a> (1 min).
+</div>
+
+<h3>Run these</h3>
+<pre><code>cd learning/llm-mechanics
+../../.venv/bin/python experiments/batch_invariance.py                                     # free, ~1–3 min
+../../.venv/bin/python experiments/batch_invariance.py --dtype bfloat16 --batches "2;8;32;128"
+ant auth login                                                                              # if expired
+../../.venv/bin/python experiments/nondeterminism_api.py --prompt-file experiments/my_prompt.txt \
+    --out experiments/nondeterminism_runs.jsonl                                             # ~11 cents at defaults
+../../.venv/bin/python experiments/nondeterminism_api.py --models sonnet --parallel 10 \
+    --prompt-file experiments/my_prompt.txt --out experiments/nondeterminism_runs.jsonl    # optional, ~10 cents</code></pre>
+<p>Setup: SmolLM2-360M-Instruct is already in your HF cache. <code>anthropic</code> 2.10.0 is in the venv. Costs use the pricing page read 2026-12-12 (Haiku 5.5 $0.10 / $0.50, Sonnet 4.6 $3 / $15 per MTok) and scale with <code>--n</code> and answer length. Commit the prompt file, the JSONL and the printed output next to the scripts.</p>
+
+<h3>Record</h3>
+<p>Your learning record for this Study (<code>learning-records/0008-…md</code>) should hold:</p>
+<ul>
+  <li>Part A output: whether the sums, the batched row (float32 and bfloat16) and the greedy decode differed, and the logit gap at any split.</li>
+  <li>Part B: your prompt and why you chose it, your predictions, and the printed results for both models. Include distinct of n, the split words, and the length spread.</li>
+  <li>Your verdict on "temperature 0 is deterministic", in your own words, and what in your data supports it.</li>
+  <li>What surprised you, your questions (artifact comments included) and their answers.</li>
+  <li>Implications for Study 0009 (hallucination): which of these variance sources would make a hallucination test flaky?</li>
+</ul>
+
+<h3>Draft</h3>
+<p>Terms this Study introduces, for <code>drafts/</code> when you choose: <strong>non-determinism</strong> (in LLM inference), <strong>batch invariance</strong>, <strong>floating-point non-associativity</strong> (maybe just a line inside the first), and <strong>seed / system fingerprint</strong> (maybe a line too). All of them also feed Checkpoint 2's topic page, <em>Why outputs vary</em>.</p>
+
+<p><em>Anything unclear, or did a number surprise you? Comment on this page. Your questions and the answers go in the learning record.</em></p>
+
+<h3>Sources</h3>
+<ol style="font-size:0.85rem">
+  <li id="s1"><a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/">Thinking Machines, "Defeating Nondeterminism in LLM Inference"</a> (Horace He et al., 2025-09-10; read 2026-12-12): "concurrency + floating point" is "not entirely wrong" but incomplete; batch invariance; load-dependent batch size; Qwen3-235B-A22B-Instruct-2507, T = 0, "Tell me about Richard Feynman", 1,000 × 1,000 tokens: 80 unique, most common 78, "The first instance of diverging completions occurs at the 103rd token" (992 "Queens, New York", 8 "New York City"); 1,000 identical with batch-invariant kernels; Qwen3-8B timings 26 s / 55 s / 42 s; true on-policy RL.</li>
+  <li id="s2"><a href="https://platform.claude.com/docs/en/about-claude/glossary">Anthropic, "Glossary", Temperature</a> (read 2026-12-12): "Even with temperature set to 0, the results will not be fully deterministic …"</li>
+  <li id="s3"><a href="https://platform.claude.com/docs/en/build-with-claude/thinking">Anthropic, "Thinking", sampling parameters</a> and <a href="https://platform.claude.com/docs/en/api/messages/create">Messages API reference</a> (read 2026-12-12): sampling parameters return 400 on API version 2026-10-21; no seed parameter among the request fields.</li>
+  <li id="s4"><a href="https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create">OpenAI, "Create chat completion"</a> (read 2026-12-12): <code>seed</code> "This feature is in Beta", "best effort to sample deterministically", "Determinism is not guaranteed"; <code>system_fingerprint</code> "represents the backend configuration that the model runs with". Background: OpenAI Cookbook, <a href="https://developers.openai.com/cookbook/examples/reproducible_outputs_with_the_seed_parameter">"How to make your completions outputs consistent with the new seed parameter"</a> (2023, archived).</li>
+  <li id="s5"><a href="https://developers.openai.com/api/reference/resources/responses/methods/create">OpenAI, "Create a model response"</a> (searched 2026-12-12): no <code>seed</code> parameter.</li>
+  <li id="s6"><a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic, "Pricing"</a> (read 2026-12-12): Haiku 5.5 $0.10 / $0.50 per MTok (prompts up to 100K); Sonnet 4.6 $3 / $15.</li>
+</ol>
+
+<footer class="lesson-foot">
+  <nav>
+    <span>Previous: <a href="0007-sampling-temperature-and-top-p.html">Lesson 7, Sampling: temperature and top-p</a></span>
+    <span>Reference: <a href="../reference/sampling.html">Sampling</a> · <a href="../reference/generation-loop.html">The generation loop</a></span>
+    <span>Next: Lesson 9, Hallucination and knowledge cutoff (not yet written)</span>
+  </nav>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/match.js"></script>
+</body>
+</html>
