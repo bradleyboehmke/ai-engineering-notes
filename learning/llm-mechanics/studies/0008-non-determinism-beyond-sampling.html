@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study 0008 · Non-determinism beyond sampling</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+
+<header class="lesson-head">
+  <div class="kicker">LLM mechanics · Study 0008 (lesson 8 of 16) · Block C: Why outputs vary · ~30 min</div>
+  <h1>Non-determinism beyond sampling</h1>
+  <p class="win"><strong>Win:</strong> by the end you can explain why temperature 0 still varies on hosted inference (the logits change, because the batch your request shares changes the arithmetic), say what your own 20/20 and 10/10 results can and can't show, and say what that means for how a team tests an LLM feature.</p>
+</header>
+
+<p>In Study 0007 you left one claim open: <em>"temperature 0 is deterministic"</em>. Your evidence fits it. Greedy SmolLM2 gave "Can you please provide the city name?" 20 times out of 20, and Sonnet 4.6 at T = 0 gave <code>**ChurnWatch**</code> 10 times out of 10. You also wrote that it "fits but doesn't prove". This Study settles it, and the answer has two halves. On your laptop, with the same code and the same inputs, greedy decoding is reproducible. On a hosted endpoint it isn't guaranteed, and the reason has nothing to do with sampling.</p>
+
+<div class="box">
+  <span class="label">Before you read: what does your data show? (3 min)</span>
+  <ol>
+    <li>Sonnet 4.6 gave 10 of 10 identical answers at T = 0. If the true chance that a rerun differs were 20%, how often would you still see 10 of 10? (0.8¹⁰ ≈ 11%.) What is the largest split rate your 10 runs rule out with any confidence?</li>
+    <li>The answer was about 8 tokens long, on a prompt where one name dominated. Would 10 of 10 mean more or less on a 350-token answer? Why?</li>
+    <li>Your local greedy run was 20 of 20 on one machine in one process. Which things that change between two hosted API calls did it hold fixed?</li>
+  </ol>
+</div>
+
+<h2>1. At temperature 0 the sampler is not the problem</h2>
+
+<p>Lesson 2's loop was: logits → softmax → <code>choose</code>. At T = 0, <code>choose</code> is argmax, which has no randomness in it. So if two T = 0 runs differ, the <em>logits</em> differed at some step. The question "why does T = 0 vary?" is really "why would the same model, given the same tokens, compute different logits?" Separate two claims that usually get merged:</p>
+<ul>
+  <li><strong>The sampler is deterministic at T = 0.</strong> True, by definition.</li>
+  <li><strong>The forward pass is deterministic.</strong> Only if the arithmetic is done in exactly the same order every time. On a hosted endpoint, it often isn't.</li>
+</ul>
+
+<h2>2. Floating point is not associative</h2>
+
+<p>In float32, <code>(0.1 + 1e8) − 1e8</code> is 0, because 0.1 is lost when it's added to 1e8. But <code>0.1 + (1e8 − 1e8)</code> is 0.1. Same numbers, different order, different answer. A forward pass is mostly huge sums: every matrix multiply, every attention score, every normalisation layer reduces thousands of products to one number. The order of those additions is set by the kernel (how it tiles the work and splits it across GPU cores). Change the order and the last few bits of the result change, so the logits move in their last digits. That's far too small to matter for almost every token, and it's exactly the kind of change that can flip a near tie.</p>
+
+<div class="aside">
+  <span class="label">ML anchor</span>
+  You've seen this in training: <code>torch.use_deterministic_algorithms(True)</code> and cuDNN's non-deterministic convolution backward passes. The usual mental model is "GPU threads race, so sums happen in a random order". Hold that model loosely, because section 3 says it's mostly not what happens at inference. Seeding also doesn't help here. There's no random number to seed at T = 0; the variation is in arithmetic, not in a draw.
+</div>
+
+<h2>3. It's the batch, not the race</h2>
+
+<p>The common explanation is "concurrency plus floating point": parallel threads finish in an unpredictable order, so the sums come out differently each time. Horace He and colleagues at Thinking Machines argue that this is incomplete.<a class="cite" href="#s1">1</a> The kernels in a typical LLM forward pass don't use the atomic, race-prone additions that would cause it. Run the same batch through them twice and you get the same bits. In their terms, a forward pass is run-to-run deterministic.</p>
+
+<p>What changes between your two API calls is the <strong>batch</strong>. A server doesn't run your request alone. It packs it together with whatever other requests arrived at the same time, because batching is how inference is affordable (lesson 2's builder angle: decode is memory-bound, so many requests share each pass over the weights). Many kernels choose their reduction strategy based on the size of the batch, for speed. So the order in which <em>your</em> row's numbers are added depends on how many <em>other</em> rows were there. The property that's missing is <strong>batch invariance</strong>: a kernel giving each row the same result whatever else is in the batch. Matmul, attention, and normalisation layers typically lack it.</p>
+
+<p>Put the pieces together: server load varies → batch size varies → reduction order varies → your logits vary in the last bits → a near tie flips → different text. <strong>Your output depends on other people's traffic.</strong> That's why it isn't reproducible from your side however carefully you fix the request.</p>
+
+<p>It can be fixed, at a cost. Thinking Machines released batch-invariant replacements for PyTorch's matmul, log-softmax and mean kernels. Its README reports that on vLLM, <em>"out of 1000 random length 100 completions we see 18 unique samples"</em>, and with the batch-invariant path, <em>"there is only one unique sample."</em><a class="cite" href="#s2">2</a> The post measures the throughput cost of doing this. Read it and record the number: it's the price of determinism, and it's why hosted providers don't turn it on by default.</p>
+
+<div class="aside">
+  <span class="label">Where ML intuition misleads</span>
+  In training you can make a run reproducible from your side: fix seeds, set deterministic algorithms, pin versions. On a hosted API, part of the computation depends on state you can't see or control (who else is in the batch, which hardware your request lands on, whether the serving stack changed overnight). The right model is not "a seeded function" but "a measurement with noise you don't own".
+</div>
+
+<h2>4. Why tiny differences become different text</h2>
+
+<p>A shift in the last digits changes the argmax only where the top two tokens are about that close. Most steps aren't that close. But some are: two synonyms, a comma or a full stop, "the" vs "a". And when one does flip, everything after it is conditioned on a different token (lesson 2 again: "Can" made the whole sentence). So a run doesn't drift slightly. It matches token for token, then splits at one point and diverges from there.</p>
+
+<p>That gives you the two factors that decide whether you'll ever <em>see</em> non-determinism:</p>
+<ul>
+  <li><strong>How often near ties occur.</strong> A peaked prompt with one obvious answer has few near ties. An open-ended one has many.</li>
+  <li><strong>How many steps there are.</strong> Each step is another chance. Long answers, reasoning traces, and agent loops with thousands of tokens give many chances.</li>
+</ul>
+
+<p>Try the toy model below. It assumes steps are independent, which they aren't, so read it for the shape, not the numbers. The defaults are invented: say 2% of steps are near ties and a given rerun flips one of them 10% of the time.</p>
+
+<div class="flip" data-presets='[["Your ChurnWatch answer", 8], ["One paragraph", 350], ["Reasoning trace", 5000], ["Agent run", 50000]]' data-q="0.02" data-f="0.1" data-n="10"></div>
+
+<p>At 8 tokens, ten identical reruns are what you'd expect <em>even with</em> real batch non-determinism. That's why your Sonnet 4.6 result can't decide the question. It's the ceiling effect from Study 0006 again: a test too easy to show a difference. To see the effect, you need long outputs on a prompt with room for near ties, and enough repeats.</p>
+
+<h2>5. What the providers promise</h2>
+
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>Anthropic</th><td><em>"Even with temperature set to 0, the results will not be fully deterministic, and identical inputs might produce different outputs across API calls. This applies both to Anthropic’s first-party inference service and to inference through third-party cloud providers."</em><a class="cite" href="#s3">3</a> And on current models you can't set T = 0 at all: API version 2026-10-21 returns a 400 for <code>temperature</code>, and requests sample at the default of 1.0. <em>"No other setting replaces it."</em><a class="cite" href="#s4">4</a></td></tr>
+    <tr><th>OpenAI</th><td>Chat Completions has a <code>seed</code> parameter: <em>"our system will make a best effort to sample deterministically"</em>. Each response carries a <code>system_fingerprint</code>, <em>"an identifier for the current combination of model weights, infrastructure"</em> and settings. When seed, parameters and fingerprint all match, <em>"model outputs will mostly be identical"</em>, but <em>"there is a small chance that responses differ"</em>.<a class="cite" href="#s5">5</a> That's from the 2023 cookbook. Whether current GPT-6 models accept <code>seed</code> or <code>temperature</code> is unknown here: OpenAI's docs weren't reachable when this Study was written (2026-12-10). Part B's optional step finds out.</td></tr>
+    <tr><th>Both</th><td>Neither promises bitwise reproducibility. OpenAI gives you a signal (the fingerprint) when the serving stack changes; Anthropic doesn't. On current Claude models, sampling variance at T = 1 is the main variance you'll see anyway, so batch effects matter mostly for older models, other providers, and self-hosted serving.</td></tr>
+  </tbody>
+  <caption>Read 2026-12-10. Both providers changed these surfaces within the last year. Check again before relying on them.</caption>
+</table>
+</div>
+
+<h2>6. What it means for testing</h2>
+
+<p>You already know how to evaluate a stochastic system, and you don't need a lesson on it. Here's what changes when the system is an LLM call:</p>
+<ul>
+  <li><strong>Exact-string tests will flake.</strong> A snapshot test that compares the reply to a stored string passes for weeks, then fails on a day of different traffic. Assert properties instead: it parses, it matches a schema (structured outputs guarantee that part), the extracted value is right.</li>
+  <li><strong>One run per case is a sample of one.</strong> Anthropic's own cost-optimisation cookbook says <em>"run enough trials to shrink your error bars until adjacent configurations stop trading places between runs."</em><a class="cite" href="#s6">6</a> Its Haiku configuration scored 7/10 in one trial and 4/10 in the next.</li>
+  <li><strong>If you need to reproduce an output, store it.</strong> For an audit trail or a bug report, regenerating isn't reproducing. Log the request, the response, the model ID, and (on OpenAI) the fingerprint.</li>
+  <li><strong>If you truly need bitwise determinism, it's a serving decision.</strong> Self-host with batch-invariant kernels and pay the throughput cost. You can't buy it on a hosted API today.</li>
+  <li><strong>Consistency is still not correctness</strong> (Study 0007). Making a wrong answer reproducible doesn't make it right.</li>
+</ul>
+
+<h2>7. Check yourself</h2>
+
+<div class="quiz">
+  <div class="quiz-q">
+    <p class="stem">Two greedy (T = 0) runs of the same model on the same prompt produce different text. What must have happened?</p>
+    <button class="opt" data-correct>The logits differed at some step, so an argmax changed</button>
+    <button class="opt">The sampler drew a different random token at that step</button>
+    <button class="opt">The model's weights were updated between the two runs</button>
+    <button class="opt">The tokenizer split the prompt into different tokens</button>
+    <p class="why">Argmax has no randomness. The only way the output differs is if the scores it's applied to differ. Weight or tokenizer changes could cause that, but nothing requires them: different arithmetic on identical weights is enough.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">According to the Thinking Machines post, what mainly makes a hosted endpoint's T = 0 output vary from call to call?</p>
+    <button class="opt">GPU threads racing inside every single forward pass</button>
+    <button class="opt">A hidden random seed the provider changes on each call</button>
+    <button class="opt" data-correct>The batch size changes with load, and kernels aren't batch-invariant</button>
+    <button class="opt">Network packets arriving at the server in a different order</button>
+    <p class="why">They argue that the forward pass itself is run-to-run deterministic: the same batch gives the same bits. What changes is how many other requests share your batch, and kernels reduce in a different order for different batch sizes.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">Sonnet 4.6 at T = 0 returned the same 8-token answer 10 times. What does that show?</p>
+    <button class="opt">That Sonnet 4.6 is deterministic at temperature 0</button>
+    <button class="opt">That batch effects don't exist on Anthropic's servers</button>
+    <button class="opt">That the answer is the correct one for the prompt</button>
+    <button class="opt" data-correct>Little: short, peaked outputs rarely hit a near tie</button>
+    <p class="why">With 8 steps and a dominant answer, there are almost no near ties to flip. Ten identical runs is what you'd expect with or without batch effects. It's a ceiling effect: the test can't show the thing you're looking for.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">A T = 0 rerun differs from the first run. Where do the two texts usually differ?</p>
+    <button class="opt">A few scattered words differ, and the rest is unchanged</button>
+    <button class="opt" data-correct>They match up to one token, then diverge from there on</button>
+    <button class="opt">They differ from the very first token onward</button>
+    <button class="opt">They differ only in their punctuation and whitespace</button>
+    <p class="why">A flip happens at one near tie, and every later step is conditioned on the new token. So the texts share a prefix and then go their own ways. That's what the experiment's "splits at" lines show.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">A teammate's regression test compares an LLM summary to a stored golden string. It fails once a week. What's the best fix?</p>
+    <button class="opt">Set temperature to 0 so the summary stops changing</button>
+    <button class="opt">Rerun the test until it passes, then keep the result</button>
+    <button class="opt" data-correct>Assert properties (schema, key facts), and run several times</button>
+    <button class="opt">Pin the model's snapshot ID so nothing can change</button>
+    <p class="why">On current Claude models, temperature can't be set, and even where it can, T = 0 isn't reproducible. Pinning a snapshot removes one source of change but not batch effects. Test what must be true of the output, and measure a pass rate rather than a single pass.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">On OpenAI, two calls use the same seed and parameters, and return the same <code>system_fingerprint</code>. Can the outputs still differ?</p>
+    <button class="opt">No: matching seed and fingerprint guarantee identical output</button>
+    <button class="opt">No: the fingerprint changes whenever the output would change</button>
+    <button class="opt">Yes, but only if the temperature is above zero</button>
+    <button class="opt" data-correct>Yes: OpenAI says there's a small chance they differ</button>
+    <p class="why">The seed is "best effort", and matching settings make outputs "mostly" identical. The fingerprint tells you when the serving stack changed. It doesn't promise that nothing else did.</p>
+  </div>
+  <p class="quiz-score"></p>
+</div>
+
+<h2>8. Experiment: you design the test (~20 min, about 11 cents)</h2>
+
+<p>Your note from Study 0007 asked for "more repeats and a longer, less peaked prompt". That's the design. The scripts give you the tools; you pick the prompts and decide what result would change your mind. Both scripts were written for this Study and have not been run yet, so a crash is a bug to fix together, not a finding.</p>
+
+<div class="box">
+  <span class="label">Part A: local, free (~3 min per run)</span>
+  <code>experiments/nondeterminism.py</code> runs greedy SmolLM2 four ways: a floating-point check, the same run twice, the same prompt inside a batch of 8 other prompts, and float32 vs bfloat16. Predict first:
+  <ol>
+    <li>Run to run, alone: identical? (Study 0007 says yes. Does it hold for an 80-token answer?)</li>
+    <li>Inside a batch of 8: will the step-1 logits match bit for bit on your CPU? If they differ, will the text?</li>
+    <li>bfloat16 vs float32: at which output token will the texts split, and how small was the top-2 margin there?</li>
+    <li>Look at the near-tie census. How many steps had a margin under 0.1? Write a prompt you think has more, and one with fewer, and check.</li>
+  </ol>
+  A CPU doesn't batch like a GPU server, so "no difference in the batch check" is a real possible result. If you get it, what does the bfloat16 check still tell you?
+</div>
+
+<div class="box">
+  <span class="label">Part B: hosted (~5 min, about 11 cents)</span>
+  <code>experiments/nondeterminism_api.py</code> sends one prompt 20 times to Sonnet 4.6 at T = 0 (old API version) and reports distinct outputs, the output-length spread, and where each odd one out splits from the most common.
+  <ol>
+    <li>Before you run: with a ~350-token answer, how many distinct outputs of 20 do you expect? Write the number down.</li>
+    <li>Run it with <code>--parallel 10</code> as well. Does sending requests at the same time change the spread? (Your 10 requests are a tiny share of the server's batch, so think about what a null result would and wouldn't show.)</li>
+    <li>Run the same command with <code>--default-model claude-haiku-5-5</code>. Which share of the spread is sampling and which is batching? Can this design separate them?</li>
+    <li>Optional, with an OpenAI key: <code>--openai</code> with a GPT-6 model ID. Does it accept <code>temperature=0</code> and <code>seed</code>? Do the fingerprints match across calls?</li>
+  </ol>
+</div>
+
+<h2>Leading this</h2>
+<p>Three questions for design review. <em>"How many times did you run it?"</em> Any claim about an LLM feature based on one run per case is an anecdote, and "we set temperature 0" doesn't change that. <em>"What does the test assert?"</em> Exact-string comparisons on LLM output are flaky tests waiting to happen; ask for property checks and a pass rate. <em>"If this output is disputed in six months, can we show what the model said?"</em> If the answer is "we'd rerun it", the answer is no: log the response. For your team's planning: reproducibility is a serving property you can't buy from a hosted API, so budget for repeated runs in evals and for output logging in production, not for a determinism switch that doesn't exist.</p>
+
+<h2>Run these</h2>
+<div class="box">
+  <span class="label">Setup</span>
+  From <code>learning/llm-mechanics/</code>. Part A needs only the venv (SmolLM2-360M-Instruct is already in the HF cache). Part B needs <code>ant auth login</code> first (your login expired 2026-11-18), and <code>pip install openai</code> plus <code>OPENAI_API_KEY</code> only for the optional OpenAI step.
+<pre><code># Part A: local, free, ~3 min each
+../../.venv/bin/python experiments/nondeterminism.py
+../../.venv/bin/python experiments/nondeterminism.py "Your open-ended prompt" --max-tokens 120 --batch-sizes "4;16"
+
+# Part B: hosted. ~$0.11 per 20 Sonnet 4.6 calls (350 output tokens x $15/MTok); Haiku 5.5 adds under a cent
+ant auth login
+../../.venv/bin/python experiments/nondeterminism_api.py --save experiments/nondeterminism_runs.jsonl
+../../.venv/bin/python experiments/nondeterminism_api.py --parallel 10 --save experiments/nondeterminism_runs.jsonl
+../../.venv/bin/python experiments/nondeterminism_api.py "Your prompt" --n 30 --default-model claude-haiku-5-5 --save experiments/nondeterminism_runs.jsonl
+
+# Optional: OpenAI (check its pricing page for the cost first)
+../../.venv/bin/python experiments/nondeterminism_api.py --openai &lt;gpt-6-model-id&gt; --save experiments/nondeterminism_runs.jsonl</code></pre>
+  Commit the terminal output (e.g. <code>experiments/nondeterminism_output.txt</code>) and the JSONL next to the scripts. Prices: Anthropic pricing page, read 2026-12-10.
+</div>
+
+<h2>Record</h2>
+<div class="box">
+  <span class="label">What your learning record for this Study should hold</span>
+  Save it as <code>learning-records/0008-&lt;slug&gt;.md</code>, like the earlier ones.
+  <ul>
+    <li>Your predictions (the "before you read" box and both experiment boxes), written before running, next to what happened.</li>
+    <li>Part A: whether the run-to-run, batch and bfloat16 checks matched; the split token and its top-2 margin; the near-tie census for each prompt you tried.</li>
+    <li>Part B: distinct of n for each run, the length spread, where the splits happened, and the prompt you chose and why. Whether <code>--parallel</code> changed anything.</li>
+    <li>The throughput cost of batch invariance from the Thinking Machines post, and its own 1000-completion result, in your words.</li>
+    <li>Your verdict on "temperature 0 is deterministic", with the evidence, and what surprised you.</li>
+    <li>Your questions from the artifact comments and their answers, and anything review corrected.</li>
+    <li><strong>Implications</strong> for Study 0009 (hallucination and knowledge cutoff) and for Checkpoint 2.</li>
+  </ul>
+</div>
+
+<h2>Draft</h2>
+<div class="box">
+  <span class="label">Your turn: draft, don't copy</span>
+  Terms this Study introduces that you might draft in <code>drafts/</code>: <strong>non-determinism</strong> (or a broader entry such as <strong>run-to-run variance</strong>) and <strong>batch invariance</strong>. They may fit better as sections of Checkpoint 2's "Why outputs vary" page than as their own entries; decide that first. Questions your draft should answer:
+  <ul>
+    <li>Why can't a rerun at T = 0 be relied on to reproduce an output, in two sentences, without the words "random" or "GPU race"?</li>
+    <li>What did your own data show, and what couldn't it show? (Your 10/10 is a good "what to avoid" example.)</li>
+    <li>Your Sampling entry left "temperature 0 is deterministic" open. Does the answer go there, here, or on the topic page, with a link from the others?</li>
+  </ul>
+</div>
+
+<div class="box">
+  <span class="label">Primary source</span>
+  Thinking Machines, <a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/">"Defeating Nondeterminism in LLM Inference"</a> (Horace He et al., September 2025; 25 min). Read the whole thing; skim the kernel details in the RMSNorm, matmul and attention sections if you like. Note three numbers for your record: their T = 0 experiment's distinct-completion count, where those completions first split, and the slowdown of the batch-invariant version. Then the <a href="https://github.com/thinking-machines-lab/batch_invariant_ops">batch_invariant_ops README</a> (3 min).
+</div>
+
+<p><em>Anything unclear, or did a number surprise you? Leave a comment on the artifact. A good follow-up question is often worth more than the next Study.</em></p>
+
+<h3>Sources</h3>
+<ol style="font-size:0.85rem">
+  <li id="s1"><a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/">Horace He and Thinking Machines Lab, "Defeating Nondeterminism in LLM Inference"</a> (September 2025): the "concurrency + floating point" explanation is incomplete; the forward pass is run-to-run deterministic; varying batch size with non-batch-invariant kernels is the main cause. The page couldn't be reached from the session that wrote this Study (2026-12-10), so its claims are summarised from earlier reading, without quotes or numbers. Check them as you read.</li>
+  <li id="s2"><a href="https://github.com/thinking-machines-lab/batch_invariant_ops">Thinking Machines, batch_invariant_ops README</a> (read 2026-12-10): replaces <code>torch.mm</code>, <code>torch.addmm</code>, <code>torch.log_softmax</code> and <code>torch.mean</code> with batch-invariant kernels; on vLLM, "out of 1000 random length 100 completions we see 18 unique samples", and after the change "there is only one unique sample."</li>
+  <li id="s3"><a href="https://platform.claude.com/docs/en/about-claude/glossary">Anthropic, Glossary, "Temperature"</a> (read 2026-12-10).</li>
+  <li id="s4"><a href="https://platform.claude.com/docs/en/api/migration-2026-10-21">Anthropic, "Migrating to API version 2026-10-21"</a>, "Sampling parameters are removed" (read 2026-12-10): 400 for temperature, top_p or top_k "even at the parameter’s default value"; requests sample "with their defaults, including a temperature of 1.0"; "No other setting replaces it." Sonnet 4.6 retires not sooner than 2027-02-17 (<a href="https://platform.claude.com/docs/en/about-claude/model-deprecations">Model deprecations</a>, read 2026-12-10). Prices: <a href="https://platform.claude.com/docs/en/about-claude/pricing">Pricing</a> (read 2026-12-10): Sonnet 4.6 $3 / $15, Haiku 5.5 $0.10 / $0.50 per MTok in / out.</li>
+  <li id="s5"><a href="https://github.com/openai/openai-cookbook/blob/main/examples/Reproducible_outputs_with_the_seed_parameter.ipynb">OpenAI Cookbook, "Reproducible outputs with the seed parameter"</a> (November 2023, by its cell timestamps; read 2026-12-10): seed is "best effort"; system_fingerprint identifies "the current combination of model weights, infrastructure" and settings; outputs "will mostly be identical"; "a small chance that responses differ". OpenAI's current API reference couldn't be reached on 2026-12-10.</li>
+  <li id="s6"><a href="https://platform.claude.com/cookbook/cost-optimization-cost-optimization">Anthropic Cookbook, "Cost optimization"</a> (read 2026-12-10): "Model outputs are nondeterministic, so the same configuration can land at a different pass rate and cost per task from one run to the next"; Haiku 7/10 then 4/10 across two trials; "run enough trials to shrink your error bars until adjacent configurations stop trading places between runs."</li>
+</ol>
+
+<footer class="lesson-foot">
+  <nav>
+    <span>Previous: <a href="0007-sampling-temperature-and-top-p.html">Study 0007, Sampling: temperature and top-p</a></span>
+    <span>Reference: <a href="../reference/sampling.html">Sampling</a> · <a href="../reference/generation-loop.html">The generation loop</a></span>
+    <span>Next: Study 0009, Hallucination and knowledge cutoff (not yet written)</span>
+  </nav>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/flip.js"></script>
+</body>
+</html>
