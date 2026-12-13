@@ -1,0 +1,87 @@
+# Study 0008 Part A output. Run by Claude in a cloud session on 2026-12-13, at Brad's request.
+# CPU only (4 threads), torch 2.15.0, transformers 5.27.1, SmolLM2-360M-Instruct in float32.
+# Part B (hosted) not run: no Anthropic API key available in that session.
+
+$ python experiments/nondeterminism.py
+Prompt: "In about 120 words, explain to a new analyst why a churn dashboard's numbers might not match the finance team's."
+Model: HuggingFaceTB/SmolLM2-360M-Instruct, greedy, up to 80 tokens
+
+=== 0. Floating point is not associative (float32) ===
+  (0.1 + 1e8) - 1e8 = 0.0
+  0.1 + (1e8 - 1e8) = 0.10000000149011612
+  sum of 100,000 numbers, two orders: -244.55970764160156 vs -244.55972290039062 (different)
+
+Reference run (alone, float32):
+  "A churn dashboard's numbers might not match the finance team's because it's designed to track customer churn, not financial performance. Churn is a key metric for understanding customer loyalty and retention, but it doesn't directly impact financial metrics like revenue or customer lifetime value. As a result, the dashboard might not provide the insights the finance team needs to make informed decisions about customer acquisition, retention, and revenue"
+
+  near-tie census over 80 steps: top-2 margin < 0.01 at 1, < 0.1 at 4, < 0.5 at 22; smallest 0.00146 at output token 23
+
+=== 1. Run to run: alone again ===
+  max |logit difference| at step 1: 0
+  identical output (80 tokens)
+
+=== 2. Batch: row 0 of a batch of 8 ===
+  max |logit difference| at step 1: 3.58e-05
+  identical output (80 tokens)
+
+=== 3. Precision: bfloat16 instead of float32 ===
+  max |logit difference| at step 1: 0.359
+  outputs split at output token 23 of 80; top-2 margin there in the reference run: 0.00146
+  ..."'s designed to track customer churn, not"
+     reference: " financial performance. Churn is a key metric for understanding customer loyalty and retention, but it doesn't"
+     this run:  ' revenue. The dashboard should focus on identifying customers who are no longer with the company, not on measuring'
+
+
+$ python experiments/nondeterminism.py "Write a short story about a lighthouse keeper who finds a message in a bottle." --max-tokens 120 --batch-sizes "4;16"   (check 0 omitted: same as above)
+Reference run (alone, float32):
+  "Once upon a time, in a small coastal town, there lived a lighthouse keeper named Jack. He was a hardworking man who spent his days tending to the lighthouse and guiding ships safely through the treacherous waters. One stormy night, while Jack was out on his rounds, he stumbled upon a small, mysterious-looking bottle.\n\nAs he approached the bottle, he noticed that it was empty. The lid was cracked, and there was a faint scent of saltwater clinging to it. Jack's curiosity was piqued, and he carefully opened the bottle, revealing a small, folded piece of paper inside.\n"
+
+  near-tie census over 120 steps: top-2 margin < 0.01 at 0, < 0.1 at 6, < 0.5 at 26; smallest 0.0571 at output token 23
+
+=== 1. Run to run: alone again ===
+  max |logit difference| at step 1: 0
+  identical output (120 tokens)
+
+=== 2. Batch: row 0 of a batch of 4 ===
+  max |logit difference| at step 1: 3.05e-05
+  identical output (120 tokens)
+
+=== 2. Batch: row 0 of a batch of 16 ===
+  max |logit difference| at step 1: 2.53e-05
+  identical output (120 tokens)
+
+=== 3. Precision: bfloat16 instead of float32 ===
+  max |logit difference| at step 1: 0.295
+  outputs split at output token 23 of 120; top-2 margin there in the reference run: 0.0571
+  ...' lighthouse keeper named Jack. He was a'
+     reference: ' hardworking man who spent his days tending to the lighthouse and guiding ships safely through the treacherous waters. One'
+     this run:  ' diligent and hardworking man who spent his days tending to the lighthouse and ensuring it was always lit. One'
+
+
+$ python experiments/nondeterminism.py "What is the capital of France? Answer in one sentence." --batch-sizes "4;16"   (check 0 omitted)
+Reference run (alone, float32):
+  'The capital of France is Paris.'
+
+  near-tie census over 8 steps: top-2 margin < 0.01 at 0, < 0.1 at 0, < 0.5 at 0; smallest 2.43 at output token 1
+
+=== 1. Run to run: alone again ===
+  max |logit difference| at step 1: 0
+  identical output (7 tokens)
+
+=== 2. Batch: row 0 of a batch of 4 ===
+  max |logit difference| at step 1: 4.01e-05
+  identical output (7 tokens)
+
+=== 2. Batch: row 0 of a batch of 16 ===
+  max |logit difference| at step 1: 2.67e-05
+  identical output (7 tokens)
+
+=== 3. Precision: bfloat16 instead of float32 ===
+  max |logit difference| at step 1: 0.298
+  identical output (7 tokens)
+
+
+# Extra diagnostic (ad hoc, not in the script): row 0's last-position logits, alone vs inside a batch of identical copies, no padding.
+#   alone vs alone with an explicit all-ones mask: 0.0
+#   batch of 2 / 4 / 8 / 16 identical copies: 3.9e-05 / 5.5e-05 / 5.5e-05 / 3.5e-05
+#   So batch size alone changes the logits on CPU; the padding/mask path isn't the cause.

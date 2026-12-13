@@ -66,7 +66,9 @@ ap.add_argument("--skip-precision", action="store_true")
 args = ap.parse_args()
 
 tok = AutoTokenizer.from_pretrained(NAME)
-model32 = AutoModelForCausalLM.from_pretrained(NAME).eval()
+# Pin float32: recent transformers loads the checkpoint dtype (bfloat16 for
+# SmolLM2) by default, which would make the "float32" reference bfloat16.
+model32 = AutoModelForCausalLM.from_pretrained(NAME, dtype=torch.float32).eval()
 END = {tok.eos_token_id, tok.convert_tokens_to_ids("<|im_end|>")}
 PAD = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
 
