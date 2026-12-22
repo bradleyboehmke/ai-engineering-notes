@@ -4,6 +4,8 @@ Usage: python nondeterminism.py                          # default prompt, ~2-4 
        python nondeterminism.py "Your prompt" --max-tokens 120
        python nondeterminism.py --batch-sizes "1;4;16"
        python nondeterminism.py --skip-precision          # faster
+       python nondeterminism.py --device mps --dtype bfloat16   # Apple GPU, low precision:
+                                                                # where batch effects showed on Brad's Mac
 
 Runs offline on SmolLM2-360M-Instruct (the lesson 4 and 7 model). Every run
 here is greedy (T = 0: always the argmax), so the sampler can't be the source
@@ -16,6 +18,10 @@ Four checks:
 2. Batch: the same prompt decoded as row 0 of a batch that also holds other
    prompts (right-padded and masked, so row 0's maths is unchanged on paper).
    This is what a hosted server does with your request.
+2b. Batch, the way servers decode: with a KV cache, each step feeds one
+   new token per request, so the number of requests in the batch sets the
+   shape of every matrix multiply. Row 0 of n identical copies vs alone.
+   On Brad's Mac this flipped tokens only on mps in bfloat16.
 3. Precision: the same prompt in float32 vs bfloat16. A stand-in for "a
    different GPU, kernel or numeric setting served this request".
 
@@ -63,10 +69,18 @@ ap.add_argument("--max-tokens", type=int, default=80)
 ap.add_argument("--batch-sizes", default="8",
                 help="semicolon-separated batch sizes for check 2 (max 16)")
 ap.add_argument("--skip-precision", action="store_true")
+ap.add_argument("--dtype", default="float32", choices=["float32", "bfloat16"],
+                help="precision for checks 1-2; check 3 compares against the other one")
+ap.add_argument("--device", default="cpu",
+                help="cpu (default), mps (Apple GPU) or cuda. Batch effects may only show on a GPU.")
 args = ap.parse_args()
 
 tok = AutoTokenizer.from_pretrained(NAME)
-model32 = AutoModelForCausalLM.from_pretrained(NAME).eval()
+DEV = args.device
+# dtype must be explicit: without it this checkpoint loads as bfloat16.
+DTYPE = getattr(torch, args.dtype)
+OTHER = "bfloat16" if args.dtype == "float32" else "float32"
+model32 = AutoModelForCausalLM.from_pretrained(NAME, dtype=DTYPE).to(DEV).eval()
 END = {tok.eos_token_id, tok.convert_tokens_to_ids("<|im_end|>")}
 PAD = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
 
@@ -93,8 +107,8 @@ def greedy(model, prompt_ids, fillers=()):
             ids[i, :len(r)] = torch.tensor(r)
             mask[i, :len(r)] = 1
         with torch.no_grad():
-            logits = model(input_ids=ids, attention_mask=mask).logits
-        row = logits[0, len(rows[0]) - 1].float()
+            logits = model(input_ids=ids.to(DEV), attention_mask=mask.to(DEV)).logits
+        row = logits[0, len(rows[0]) - 1].float().cpu()
         if first is None:
             first = row.clone()
         top2 = torch.topk(row, 2).values
@@ -103,6 +117,32 @@ def greedy(model, prompt_ids, fillers=()):
         if nxt in END:
             break
         out.append(nxt)
+    return out, first, margins
+
+
+def greedy_cached(model, prompt_ids, copies):
+    """Greedy decode with a KV cache, `copies` identical rows, return row 0.
+
+    This is how a server decodes: after the prompt, each step feeds one new
+    token per request, so the batch size sets the shape of every matmul.
+    Same return shape as greedy().
+    """
+    ids = torch.tensor([prompt_ids] * copies, device=DEV)
+    past, out, margins, first = None, [], [], None
+    for _ in range(args.max_tokens):
+        with torch.no_grad():
+            res = model(input_ids=ids, past_key_values=past, use_cache=True)
+        past = res.past_key_values
+        row = res.logits[0, -1].float().cpu()
+        if first is None:
+            first = row.clone()
+        top2 = torch.topk(row, 2).values
+        margins.append((top2[0] - top2[1]).item())
+        nxt = int(row.argmax())
+        if nxt in END:
+            break
+        out.append(nxt)
+        ids = torch.full((copies, 1), nxt, device=DEV)
     return out, first, margins
 
 
@@ -126,7 +166,8 @@ def compare(label, ref, other):
 
 prompt_ids = encode(args.prompt)
 fillers = [encode(p) for p in FILLERS]
-print(f"Prompt: {args.prompt!r}\nModel: {NAME}, greedy, up to {args.max_tokens} tokens\n")
+print(f"Prompt: {args.prompt!r}\nModel: {NAME}, greedy, up to {args.max_tokens} tokens, "
+      f"device {DEV}, torch {torch.__version__}\n")
 
 print("=== 0. Floating point is not associative (float32) ===")
 a, b, c = (torch.tensor(x, dtype=torch.float32) for x in (0.1, 1e8, -1e8))
@@ -138,7 +179,7 @@ print(f"  sum of 100,000 numbers, two orders: {fwd!r} vs {rev!r} "
       f"({'same' if fwd == rev else 'different'})\n")
 
 ref = greedy(model32, prompt_ids)
-print("Reference run (alone, float32):")
+print(f"Reference run (alone, {args.dtype}):")
 print(f"  {tok.decode(ref[0])!r}\n")
 m = ref[2]
 print(f"  near-tie census over {len(m)} steps: top-2 margin < 0.01 at "
@@ -154,7 +195,16 @@ for size in (int(s) for s in args.batch_sizes.split(";")):
     compare(f"2. Batch: row 0 of a batch of {size}", ref,
             greedy(model32, prompt_ids, fillers[:size - 1]))
 
+# 2b. The serving path: KV-cache decode, where batch size changes matmul shapes.
+cached_ref = greedy_cached(model32, prompt_ids, 1)
+compare("2b. Cached decode, alone, vs the reference above (code path only)", ref, cached_ref)
+for size in (int(s) for s in args.batch_sizes.split(";")):
+    if size <= 1:
+        continue
+    compare(f"2b. Cached decode: row 0 of {size} identical copies, vs cached alone",
+            cached_ref, greedy_cached(model32, prompt_ids, size))
+
 if not args.skip_precision:
-    model16 = copy.deepcopy(model32).to(torch.bfloat16)
-    compare("3. Precision: bfloat16 instead of float32", ref,
+    model16 = copy.deepcopy(model32).to(getattr(torch, OTHER))
+    compare(f"3. Precision: {OTHER} instead of {args.dtype}", ref,
             greedy(model16, prompt_ids))
