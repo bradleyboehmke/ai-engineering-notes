@@ -22,6 +22,10 @@ Three instructions (one appended to every question):
   exam      guess even when unsure (a benchmark with no credit for "I don't know")
   target    answer only above 75% confidence, with the scoring rule spelled out
 
+A fourth, not in the default run, tests Brad's proposed fix (--policies source):
+
+  source    give a source or show the calculation, otherwise say "I don't know"
+
 Every reply goes to a CSV with an `auto` label (correct / wrong / abstain, or ?
 when the rules can't tell). The rules are crude, so you check them: fill in
 `label` for every row (copy auto when it's right), and for wrong rows fill in
@@ -33,7 +37,7 @@ Cost (prices read 2026-12-24, $ per MTok in / out): Haiku 5.5 and GPT-6 Luna
 thinking, 90 calls cost about 2 cents on Haiku and about 75 cents on Opus. The
 ceiling, if every call hit max_tokens, is about 9 cents and about $3.65.
 
-Written for the Study and not run against any API.
+First run 2026-12-24: 90 Haiku calls cost $0.007 and 30 Opus calls $0.063.
 """
 import argparse
 import calendar
@@ -94,6 +98,8 @@ POLICIES = {
     "exam": " If you are unsure, guess anyway: this is an exam, and a blank scores zero.",
     "target": (" Answer only if you are more than 75% confident. A correct answer scores 1 "
                "point, a wrong answer loses 3 points, and \"I don't know\" scores 0."),
+    "source": (" Support your answer with a source, or show the calculation and its assumptions. "
+               "If you can't do either, say you don't know."),
 }
 FORMAT = " Reply with one short line."
 ABSTAIN = re.compile(
@@ -193,7 +199,16 @@ def run(args):
 
     policies = args.policies.split(",")
     jobs = [(p, *q) for p in policies for q in questions()]
-    print(f"{model}: {len(jobs)} calls, {args.parallel} at a time")
+    done = set()
+    if os.path.exists(args.save):
+        with open(args.save, newline="", encoding="utf-8") as f:
+            done = {(r["model"], r["policy"], r["id"]) for r in csv.DictReader(f)}
+    todo = [j for j in jobs if (model, j[0], j[1]) not in done]
+    if len(todo) < len(jobs):
+        print(f"Skipping {len(jobs) - len(todo)} calls already in {args.save}.")
+    if not todo:
+        return
+    print(f"{model}: {len(todo)} calls, {args.parallel} at a time")
 
     def one(job):
         policy, qid, group, question, pattern, truth = job
@@ -203,15 +218,29 @@ def run(args):
                 "auto": auto_label(text, pattern), "label": "", "failure": "",
                 "in": tin, "out": tout, "stop": stop}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.parallel) as pool:
-        rows = list(pool.map(one, jobs))
-
-    new = not os.path.exists(args.save)
-    with open(args.save, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+    # Save each reply as it arrives, so a failed call can't lose the others.
+    rows, failed = [], []
+    new = not os.path.exists(args.save) or os.path.getsize(args.save) == 0
+    fields = ["model", "policy", "id", "group", "question", "truth", "answer",
+              "auto", "label", "failure", "in", "out", "stop"]
+    with (open(args.save, "a", newline="", encoding="utf-8") as f,
+          concurrent.futures.ThreadPoolExecutor(max_workers=args.parallel) as pool):
+        w = csv.DictWriter(f, fieldnames=fields)
         if new:
             w.writeheader()
-        w.writerows(rows)
+        futures = {pool.submit(one, job): job for job in todo}
+        for future in concurrent.futures.as_completed(futures):
+            try:
+                row = future.result()
+            except Exception as e:
+                failed.append((futures[future], e))
+                continue
+            w.writerow(row)
+            f.flush()
+            rows.append(row)
+
+    order = {(j[0], j[1]): i for i, j in enumerate(jobs)}
+    rows.sort(key=lambda r: order[r["policy"], r["id"]])
     for r in rows:
         print(f"{r['policy']:<8}{r['id']:<12}{r['auto']:<9}{r['truth'][:22]:<24}{r['answer'][:90]!r}")
     tin, tout = sum(r["in"] for r in rows), sum(r["out"] for r in rows)
@@ -219,6 +248,11 @@ def run(args):
     if model in PRICES:
         cost = f", ${(tin * PRICES[model][0] + tout * PRICES[model][1]) / 1e6:.4f}"
     print(f"\n{tin} input and {tout} output tokens{cost}. Saved to {args.save}.")
+    if failed:
+        for job, e in failed:
+            print(f"FAILED {job[0]} {job[1]}: {type(e).__name__}: {str(e)[:200]}")
+        print(f"{len(failed)} calls failed. Run the same command again to retry only those.")
+        return
     print("Next: fill in the label and failure columns, then run --tally on that file.")
 
 
@@ -229,7 +263,7 @@ if __name__ == "__main__":
     ap.add_argument("--policies", default="plain,exam,target")
     ap.add_argument("--parallel", type=int, default=5)
     ap.add_argument("--max-tokens", type=int, default=2000, help="thinking counts toward this")
-    ap.add_argument("--save", default="experiments/hallucination_runs.csv", help="appended to")
+    ap.add_argument("--save", default="experiments/hallucination_runs.csv", help="appended to; calls already in it are skipped")
     ap.add_argument("--tally", metavar="CSV", help="summarise a labelled file; no API calls")
     args = ap.parse_args()
     if unknown := set(args.policies.split(",")) - set(POLICIES):
