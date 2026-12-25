@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study checkpoint-2 · Why outputs vary</title>
+<meta name="claude:search" content="A 30-minute checkpoint page that recaps three studies on why language model outputs vary: sampling, non-determinism at temperature 0, and hallucination. It has a table of recorded results, a list of corrections, open questions, a five-question quiz, and prompts for drafting a topic page.">
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+
+<header class="lesson-head">
+  <div class="kicker">LLM mechanics · Checkpoint 2 · Block C: Why outputs vary · ~30 min, plus drafting time</div>
+  <h1>Checkpoint 2: Why outputs vary</h1>
+  <p class="win"><strong>Win:</strong> you leave with your own draft of the topic page "Why outputs vary", built on your runs, with a "Leading this" section that says why "run it once and check" stops working.</p>
+</header>
+
+<p>There's no new material here. This page collects what you found in Studies 0007 to 0009, what review corrected, and what your records leave unsettled. Then it asks you questions, and you write the page.</p>
+
+<div class="box">
+  <span class="label">From memory first (5 min)</span>
+  Write short answers before you scroll. They're raw material for the draft.
+  <ol>
+    <li>List every reason you know that the same prompt can give two different replies.</li>
+    <li>For each reason, can you switch it off on a hosted model you use today?</li>
+    <li>A teammate ran a prompt once, liked the answer, and shipped it. Name two different things that one run couldn't tell them.</li>
+  </ol>
+</div>
+
+<h2>1. What you found</h2>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Study</th><th>Your result</th><th>What it can't show</th></tr></thead>
+  <tbody>
+    <tr>
+      <th>0007 Sampling<br>(local)</th>
+      <td>SmolLM2, Australia prompt, 20 runs per setting: 1 distinct reply when greedy, 17 at T = 1, 19 at T = 1.5. The greedy reply was wrong all 20 times, and no setting got above 35% correct.</td>
+      <td>That top-p helped accuracy. 7 correct against 5 is within noise at n = 20, as you noted.</td>
+    </tr>
+    <tr>
+      <th>0007 Sampling<br>(hosted)</th>
+      <td>Haiku 5.5 rejects <code>temperature</code> with a 400. At its default it gave 4 distinct names in 10. Sonnet 4.6 gave the same name 10 out of 10 at T = 0, 0.5 and 1.</td>
+      <td>Which temperature was used. Sonnet's replies look the same at T = 0 and T = 1.</td>
+    </tr>
+    <tr>
+      <th>0008 Temperature 0<br>(hosted)</th>
+      <td>Sonnet 4.6 at T = 0: no splits in 95 calls, over two prompts of 352 and 962 output tokens.</td>
+      <td>That it can't split. It's a null result, and it covers those two prompts only.</td>
+    </tr>
+    <tr>
+      <th>0008 Temperature 0<br>(local)</th>
+      <td>Greedy SmolLM2, alone against in a batch of 8: split at output token 23 on your Mac's GPU in bfloat16, and at the same token on a Colab T4. No split in float32 on the Mac, or on either CPU.</td>
+      <td>How often a hosted model splits. It shows that the mechanism is real, not its rate elsewhere.</td>
+    </tr>
+    <tr>
+      <th>0009 Hallucination</th>
+      <td>Haiku 5.5, 30 questions per instruction. Wrong answers: 6 when asked plainly, 17 when told to guess, 0 with a confidence target. Opus 5.5, asked plainly: 3 wrong, 10 correct.</td>
+      <td>How stable any of those answers are. Each question was asked once per instruction.</td>
+    </tr>
+  </tbody>
+  <caption>From your learning records for Studies 0007, 0008 and 0009, and the committed runs in <code>experiments/</code>.</caption>
+</table>
+</div>
+
+<p>The last cell is worth a second look. Study 0009 compared instructions using <em>one reply per question</em>, and it ran on models that sample by default. Your 30 questions say something about the group. They say little about any single question.</p>
+
+<h2>2. What was corrected</h2>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Where you started</th><th>Where you ended</th></tr></thead>
+  <tbody>
+    <tr><td>"Temperature 0 is deterministic" fits my data (left open in 0007)</td><td>False as a guarantee for hosted inference. A clean streak doesn't prove it.</td></tr>
+    <tr><td>1 distinct reply in 20 is a 1-in-20 variation rate</td><td>It's 0 splits. 20 clean calls only put the split rate below about 14% (95% confidence); 95 clean calls, below about 3%.</td></tr>
+    <tr><td>Sums are taken across the requests in a batch</td><td>The batch changes the order of the sums <em>inside your own request</em>. Those sums produce logits, before any probabilities.</td></tr>
+    <tr><td>Longer prompts make variation more likely</td><td>In the near-tie argument, <em>output</em> length matters, since each generated token is another chance. Your runs don't test either one.</td></tr>
+    <tr><td>Stronger models know when to abstain</td><td>Knowing more and knowing when to stop are separate. Opus abstained on 17 of 30 against Haiku's 18, and was "fairly" confident about two wrong birthdays.</td></tr>
+    <tr><td>Asking for a source makes the answer safer</td><td>The source is generated text too. It helps only if someone can check it.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Most of these have the same shape: a count was asked to say more than it could. That habit of asking "what does my data actually show?" belongs on the page.</p>
+
+<h2>3. What's still shaky</h2>
+
+<ul>
+  <li><strong>The near-tie step.</strong> You've explained the cascade in your own words: one changed token influences all the later ones. Your record for 0008 says you haven't yet explained why a last-digit difference <em>usually changes nothing</em>. The draft needs that sentence.</li>
+  <li><strong>Sampling or batching?</strong> Both give "same prompt, different reply", but they enter at different points in the loop. Your page has to keep them apart.</li>
+  <li><strong>Different or wrong?</strong> Your greedy runs were perfectly stable and wrong. Replies can also vary in wording and all be right. Decide how hallucination fits on a page about variation.</li>
+  <li><strong>What "hallucination" covers.</strong> You labelled all 28 wrong rows "fabricated". Two cases test that: Haiku's correct guess of Pogačar, and the $48.5M estimate that said it was an estimate. Whether a labelled estimate needs its own outcome is still open.</li>
+</ul>
+
+<h2>4. Check yourself</h2>
+
+<div class="quiz">
+  <div class="quiz-q">
+    <p class="stem">Batching shifts the last digits of the logits at a step. The reply doesn't change. Why not?</p>
+    <button class="opt" data-correct>The top token still led by more than the shift</button>
+    <button class="opt">The seed was fixed, so the shift was cancelled out</button>
+    <button class="opt">Softmax rounds away differences that small</button>
+    <button class="opt">The model corrected itself at the next step</button>
+    <p class="why">At T = 0 only the ranking matters. A tiny shift flips the choice only when the top two are about that close.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">Haiku 5.5 at its default gave 4 distinct names in 10 calls. What's the main cause?</p>
+    <button class="opt">Batch effects from other people's traffic</button>
+    <button class="opt" data-correct>Sampling: each call draws from the distribution</button>
+    <button class="opt">Hallucination, since the names are invented</button>
+    <button class="opt">A knowledge cutoff that differs between calls</button>
+    <p class="why">Haiku 5.5 samples at a default you can't change. Batch effects may be there too, but they only matter at near-ties, while sampling acts on every token.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">You make 20 calls and get 20 identical replies. Which statement is safe?</p>
+    <button class="opt">The model is deterministic for this prompt</button>
+    <button class="opt">The reply is right about 95% of the time</button>
+    <button class="opt">One reply in 20 will be different</button>
+    <button class="opt" data-correct>The split rate is probably below about 14%</button>
+    <p class="why">Zero splits in 20 gives an upper bound on the split rate for this prompt, not an estimate of it. It says nothing about whether the reply is right.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">Which change could have fixed the greedy "wrong 20 times out of 20" result?</p>
+    <button class="opt">Batch-invariant kernels</button>
+    <button class="opt">A fixed seed on every call</button>
+    <button class="opt" data-correct>A better model, or the fact in the prompt</button>
+    <button class="opt">More repeats with a majority vote</button>
+    <p class="why">Seeds and batch-invariant kernels make replies repeatable, and that reply already was. A vote over 20 identical wrong replies picks the wrong reply.</p>
+  </div>
+  <div class="quiz-q">
+    <p class="stem">A wrong answer costs 3 points, a right one earns 1, abstaining scores 0. Opus got 4 right and 2 wrong on obscure birthdays. Was answering worth it?</p>
+    <button class="opt">Yes: it was right more often than wrong</button>
+    <button class="opt" data-correct>No: it scored −2, and abstaining scores 0</button>
+    <button class="opt">Yes: it scored +2, and abstaining scores 0</button>
+    <button class="opt">It broke even, because 4 of 6 is about 75%</button>
+    <p class="why">4 − 6 = −2. The break-even confidence is 75%, and 4 of 6 is 67%. At a 1-point penalty the same answers score +2.</p>
+  </div>
+  <p class="quiz-score"></p>
+</div>
+
+<h2>Draft: "Why outputs vary"</h2>
+
+<p>Write it in <code>learning/llm-mechanics/drafts/why-outputs-vary.md</code>, in your own words and rough. Close this page while you write, and come back to check facts. The questions are what the draft should answer, not its headings. When it's done, share it in a session and it gets challenged before anyone helps you edit.</p>
+
+<div class="box">
+  <span class="label">The page</span>
+  <ol>
+    <li>Same prompt, two different replies: what are the possible causes, and where in the generation loop does each one enter? For the T = 0 case, cover all four steps: batch, order of sums, near-tie, cascade.</li>
+    <li>Which of those causes can a builder control on a hosted model today, and which can they only measure?</li>
+    <li>How is "it varies" different from "it's wrong"? Which of your own results shows one without the other? Say whether your "hallucination" means false, unsupported or both, and test it on Pogačar and the $48.5M.</li>
+  </ol>
+</div>
+
+<div class="box">
+  <span class="label">Its "Leading this" section: the bridge to evals</span>
+  <ol>
+    <li>Someone on your team says "I ran it and it works". What did that one run establish, and what didn't it? Use one of your own results as the example.</li>
+    <li>What would you ask for instead of a single run? Think about how many runs, what gets checked, and which numbers get reported.</li>
+    <li>Who decides what a wrong answer costs compared with no answer, and what changes in the design once that's decided?</li>
+  </ol>
+</div>
+
+<p>Two choices are yours. First, the field guide's Non-determinism lesson already covers batching in depth, so decide how much to repeat and how much to link. Second, hallucination and knowledge cutoff could be sections here or separate term drafts. Only the topic page is needed to close this checkpoint.</p>
+
+<h2>Leading this</h2>
+<p>That section is yours to write today, so here's only a way to test it. Give it to an engineer who has never read this block, and ask what they'd do differently in their next pull request. If the answer is "set the temperature to 0", it needs another pass.</p>
+
+<h2>Run these</h2>
+<div class="box">
+  <span class="label">Nothing is required. One run is optional.</span>
+  <p>Your record for 0008 lists the Haiku 5.5 contrast run as not recorded. It would put sampling variation next to your T = 0 results on the same prompt. It wouldn't isolate sampling, because the model changes as well. Predict the number of distinct replies in 20 before you run it.</p>
+<pre><code># From learning/llm-mechanics/ (run `ant auth login` first if your login has expired)
+# About 11 cents: the script always repeats the 20 Sonnet 4.6 calls; Haiku adds under a cent
+../../.venv/bin/python experiments/nondeterminism_api.py --default-model claude-haiku-5-5 \
+  --save experiments/nondeterminism_runs_haiku.jsonl | tee experiments/nondeterminism_output_haiku.txt</code></pre>
+  <p>If you run it, commit both files. The estimate uses your measured 352 output tokens per Sonnet reply and the prices in Sources.</p>
+</div>
+
+<h2>Record</h2>
+<div class="box">
+  <span class="label">What closes this checkpoint</span>
+  Save the record as <code>learning-records/checkpoint-2-&lt;slug&gt;.md</code>, and commit it with your draft. It should hold:
+  <ul>
+    <li>The drafts you committed in <code>drafts/</code>, by file name.</li>
+    <li>Your from-memory answers, and what you'd missed.</li>
+    <li>What the review of your draft challenged, and what you changed.</li>
+    <li>Where you landed on the items in section 3, above all the near-tie sentence in your own words.</li>
+    <li>The optional run's output next to your prediction, if you ran it.</li>
+    <li>Your questions from the artifact comments, with their answers.</li>
+    <li><strong>Implications</strong> for Study 0010 (statelessness and messages), and anything to pick up again in evals.</li>
+  </ul>
+</div>
+
+<p><em>Stuck on a question, or disagree with something in the recap? Leave a comment on the artifact.</em></p>
+
+<h3>Sources</h3>
+<ul style="font-size:0.85rem">
+  <li>Your learning records: <a href="../learning-records/0007-sampling-drafted.md">0007</a>, <a href="../learning-records/0008-non-determinism-beyond-sampling.md">0008</a>, <a href="../learning-records/0009-hallucination-and-knowledge-cutoff.md">0009</a>.</li>
+  <li>Your runs: <a href="../../../dictionary/sampling.qmd">Sampling entry</a> (0007), <a href="../experiments/nondeterminism_runs.jsonl">20 calls</a> and <a href="../experiments/nondeterminism_runs_parallel.jsonl">75 calls</a> at T = 0 (0008), <a href="../experiments/hallucination_tally.txt">Haiku</a> and <a href="../experiments/hallucination_tally_opus.txt">Opus</a> tallies (0009).</li>
+  <li>The 14% and 3% bounds are one-sided 95% bounds for zero splits: 1 − 0.05<sup>1/n</sup>, with n = 20 and n = 95. The second one pools two prompts.</li>
+  <li>Prices, as cited in the earlier Studies: Sonnet 4.6 $3 / $15 per MTok in / out (<a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic pricing</a>, read 2026-12-10), and Haiku 5.5 $0.10 / $0.50 (same page, read 2026-12-24). Not re-checked for this page.</li>
+</ul>
+
+<footer class="lesson-foot">
+  <nav>
+    <span>Previous: <a href="0009-hallucination-and-knowledge-cutoff.html">Study 0009, Hallucination and knowledge cutoff</a></span>
+    <span>Reference: <a href="../reference/sampling.html">Sampling</a> · <a href="../reference/generation-loop.html">The generation loop</a></span>
+    <span>Next: Study 0010, Statelessness and messages (not yet written)</span>
+  </nav>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>
